@@ -1,0 +1,112 @@
+# O que mudou no PC Turbo
+
+## 6.1.0 — dezembro de 2026
+
+**Novo**
+- **Reparar o Windows** (Restauração): roda DISM /RestoreHealth e SFC /scannow, cria um ponto de restauração antes e diz o resultado em português.
+- **Busca (Ctrl+K)** na barra lateral: acha telas, ajustes, serviços e ações, sem acento, com erro de digitação e por sinônimo.
+- **Saúde dos discos** (Sistema): estado, tipo, temperatura e desgaste de cada SSD/HD.
+- **Programas desatualizados** (Programas): lista pelo winget, com caixinhas para escolher e os botões Atualizar selecionados e Atualizar todos.
+- **Histórico neste PC** (Início): espaço liberado nas limpezas, mudanças anotadas e quantas dá para desfazer.
+- **Tema**: só escuro (sem tema claro); alto contraste do Windows; tamanho do texto do Windows (até 150%); barra de título no mesmo tema.
+- **Rede**: Testar a conexão (roteador, internet, perda de pacotes, DNS e download) e Reparar a rede (Winsock, TCP/IP e DNS).
+- **Impressão travada** (Diagnóstico): mostra a fila de cada impressora e destrava a fila presa.
+- **Perfis prontos** (Otimizações): Jogos, Trabalho e PC fraco, com revisão antes de aplicar.
+- **O .exe sempre abre como Administrador**: o Windows pede a permissão ao abrir.
+- **Instalador** `PC_Turbo_Setup_<versão>.exe` (Inno Setup), gerado junto pelo Gerar EXE v6.bat: instala para o usuário atual, atalho no Menu Iniciar (e na Área de Trabalho, se quiser) e desinstalar por Configurações > Aplicativos.
+- **Teclado**: Tab chega no menu, na busca, nos botões, nas caixinhas e nos cartões; Enter ou Espaço acionam; a página rola até o item.
+
+- **Diagnóstico** (tela nova): dispositivos com problema, proteção contra vírus (Microsoft Defender, com verificação rápida e atualizar definições), atualizações do Windows para escolher e instalar, relatório do PC em HTML e pacote de suporte.
+- **Programas** (tela nova): programas desatualizados, instalar e desinstalar pelo winget, e backup antes de formatar (programas, Wi-Fi, impressoras e unidades de rede).
+- **Limpeza:** o que ocupa espaço na sua pasta e arquivos duplicados (as cópias vão para a Lixeira; uma de cada grupo sempre fica).
+- **Atualização automática** pronta: falta só o endereço onde as versões ficam publicadas (ver `docs/ARQUITETURA.md`).
+
+**Visual**
+- Um destaque só: o vermelho do Acelerar (o roxo saiu do menu e dos realces).
+- Ícones de traço iguais em todas as telas, inclusive Painel, menu (Jogos, Restauração) e um ícone por tipo de driver.
+- Cartões que levam a outra tela têm uma seta no canto.
+- Bordas arredondadas no popup de verificação; tela Início com o velocímetro no centro e o resumo ao lado.
+- O programa abre direto no Painel.
+- Menu lateral em cartões arredondados discretos, com zoom ao passar o mouse; caixa Buscar com cantos lisos.
+- Jogos em cartões separados, com o ícone de verdade do jogo; ícones reais dos programas também nas listas de atualizar e desinstalar (inclusive apps da Microsoft Store).
+- Troca de tela sem piscar: a página nova é montada escondida e aparece com uma dissolução de 0,3 s.
+
+**Correções**
+- A roda do mouse parava em cima de listas.
+- Com a janela estreita, títulos e botões dos cartões novos eram cortados.
+- Os ícones de driver eram sempre genéricos (o Windows manda a classe em maiúsculas).
+- A tela voltava para o topo e piscava quando um resultado chegava (Verificar, Procurar, caixinhas).
+- Com a janela baixa, os últimos itens do menu sumiam; agora os itens encolhem para caber.
+- O teste de velocidade falhava com erro 403 e não usava o proxy e os certificados do Windows.
+- Vários dispositivos iguais (ex.: "Intel Processor") apareciam repetidos em Drivers; agora é um cartão só.
+- Nomes muito longos em Inicialização quebravam em três linhas.
+
+**Por dentro**
+- O código saiu de um arquivo só (7.400 linhas) para o pacote `pcturbo/`, um módulo por assunto. Mapa em `docs/ARQUITETURA.md`.
+- 137 testes seguros (`PC_Turbo_v6.py --self-test`), rodados antes de gerar o .exe.
+
+**Removido**
+- Tema claro (o programa é só escuro).
+- Telas "Personalizar" e "Ferramentas do Windows", que tinham saído do menu e não podiam ser abertas, e o código que só elas usavam.
+
+## Versões anteriores
+
+### Novidade 6.0.0 — feito para quem não entende de computador
+- Tela inicial nova com uma nota de velocidade (0–100) e um único botão "Acelerar meu PC".
+- O botão agora também desliga a economia de energia do USB; em PC de mesa,
+  ativa energia máxima e libera os núcleos da CPU. Continua só com ajustes seguros e reversíveis.
+- Resultado mostra a nota antes e depois.
+- Todas as telas antigas continuam no "Modo avançado".
+- Visual novo: paleta mais profunda, ícones uniformes e Painel sem blocos repetidos.
+
+### Correções 4.8.1
+- Inicialização: "Desativar" agora realmente impede o item de iniciar (StartupApproved, o mesmo
+  mecanismo do Gerenciador de Tarefas). Antes só renomeava o valor em Run, que o Windows ainda executava.
+  Itens "Disabled_X" criados por versões anteriores são migrados automaticamente (reversível no histórico).
+- Serviços: leitura de estado independente do idioma do Windows (pt-BR mostrava tudo como parado/indefinido)
+  e uma única consulta `sc query` por página em vez de uma por serviço.
+- Drivers: data do driver instalado (formato do PowerShell 5.1) e "Atualizar todos" sem instalar o mesmo pacote duas vezes.
+- Resultado das operações: agora mostra o motivo quando um ajuste falha.
+- Limpeza: nunca apaga a pasta do próprio programa (_MEI do PyInstaller) nem usa caminhos relativos;
+  "Limpeza profunda" não esvazia mais a Lixeira (era irreversível e acontecia dentro do Perfil CS2 de um clique).
+- Elevação (UAC): caminho absoluto, pasta de trabalho correta, sem console e sem repassar o .exe como argumento.
+- Ponto de restauração: a unidade agora é passada ao PowerShell com uma única barra invertida (antes eram duas).
+- Assinatura digital: caminho com aspas simples não quebra mais o PowerShell (-LiteralPath + escape).
+- Histórico: primeira execução não registra "journal corrompido"; jogo com falha parcial é desfeito.
+- Rolagem com touchpad de precisão; remoção de código morto.
+
+### Novidade 4.9.0 — tela "Personalizar" (sem mexer no código)
+- Nome do programa, contato de suporte e cor de destaque; ocultar ajustes/serviços; montar o Perfil CS2;
+  editar opções de inicialização e autoexec do CS2; escolher pastas de limpeza (com travas de segurança);
+  exportar/importar/restaurar. Tudo validado e salvo em personalizacao.json (pasta de dados do programa).
+- Botão "Reiniciar agora" para aplicar as mudanças de identidade/ajustes/serviços/pastas.
+
+### Novidade 5.1.0 — Ferramentas do Windows
+- Tarefas agendadas: listar, ativar, desativar, iniciar, parar e excluir com confirmação.
+- AppX/bloatware: escanear pacotes do usuário e remover somente o pacote selecionado.
+- Limpeza detalhada: temporários, miniaturas, relatórios de erro e cache de shaders, com cálculo de espaço.
+- Nova interface visual "Ferramentas", sem comandos ocultos e com ações irreversíveis claramente avisadas.
+
+### Correções 4.8.3
+- Saída de comandos decodificada com detecção de UTF-16 (o sfc.exe escreve assim e o log ficava ilegível).
+- Inicialização: inclui programas de 32 bits (HKLM\\...\\WOW6432Node\\...\\Run), antes invisíveis.
+
+### Correções 4.8.2
+- Erros inesperados (interface ou threads) agora vão para o log com traceback e o usuário recebe um aviso
+  claro, em vez de o programa falhar em silêncio.
+- Instância única: abrir o programa duas vezes não corrompe mais o histórico de alterações.
+- Fechar durante uma operação pede confirmação.
+- PowerShell: saída lida em UTF-8 (acentos em nomes de usuário/dispositivos) e comandos sem stdin herdado.
+- "Liberar RAM" renomeado e com mensagem honesta: só reduz a memória do próprio app; a variação de RAM
+  livre do Windows pode vir de outros programas.
+
+### Melhorias 4.0
+- Switch/chave removida dos cards (Aplicar já resolve); seleção removida.
+- Bug das telas apagadas corrigido (fade duplo sobre a mesma grade).
+- Botões grandes com largura automática (nada mais vaza do card).
+- Painel mostra CPU% e RAM% ao vivo + baseline da primeira abertura.
+- Drivers mostra SOMENTE os que têm atualização disponível.
+- Ações do painel principal ganharam destaque, hover e animação.
+- Otimizações agora atualizam o estado visual imediatamente após aplicar.
+- Hibernação possui validação persistente para aparecer como aplicada.
+- Toasts agora removem o próprio host quando ficam sem conteúdo — sem caixa vazia persistente.

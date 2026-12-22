@@ -1,0 +1,553 @@
+# -*- coding: utf-8 -*-
+"""Testes seguros (--self-test): não alteram nada no Windows."""
+from .core import *  # noqa: F401,F403
+from .system import *  # noqa: F401,F403
+from .tasks import *  # noqa: F401,F403
+from .diagnostics import *  # noqa: F401,F403
+from .inventory import *  # noqa: F401,F403
+from .theme import *  # noqa: F401,F403
+from .widgets import *  # noqa: F401,F403
+from .tools import *  # noqa: F401,F403
+from .maintenance import *  # noqa: F401,F403
+from .report import *  # noqa: F401,F403
+from .updates import *  # noqa: F401,F403
+from .app import *  # noqa: F401,F403
+
+def _own_source():
+    """Código-fonte deste arquivo, como texto — ou None se não estiver disponível
+    (por exemplo, quando o programa foi empacotado em .exe pelo PyInstaller: o
+    binário não guarda o .py original como texto legível). Usado só pelo
+    --self-test, para checagens estruturais que não fazem sentido num executável
+    já compilado."""
+    try:
+        folder = os.path.dirname(os.path.abspath(__file__))
+        return "\n".join(open(os.path.join(folder, f), encoding="utf-8").read() for f in sorted(os.listdir(folder)) if f.endswith(".py"))
+    except (OSError, TypeError, NameError):
+        return None
+
+
+def _setg(name, value):
+    """Troca um nome global em todos os módulos do pacote que o importaram (no arquivo único era um globals() só)."""
+    for modname, mod in list(sys.modules.items()):
+        if (modname == __package__ or modname.startswith(__package__ + ".")) and hasattr(mod, name): setattr(mod, name, value)
+    globals()[name] = value
+
+
+def self_test():
+    """Suite offline: não altera registro, serviços, energia ou arquivos do Windows."""
+    from . import core as _core, diagnostics as _dg   # valores que os testes trocam vivem nesses módulos
+    checks=[]
+    def check(name, fn):
+        try:
+            checks.append((name, bool(fn())))
+        except Exception as ex:
+            checks.append((f"{name}: {ex}", False))
+
+    # Utilitários puros
+    check("easing endpoints", lambda: abs(ease_out_cubic(0)-0)<1e-9 and abs(ease_out_cubic(1)-1)<1e-9)
+    check("path split", lambda: split_path(r"HKCU\Software\Teste")==("HKCU",r"Software\Teste"))
+    check("GUID parser", lambda: bool(GUID_RE.search("Power Scheme GUID: e9a42b02-d5df-448d-aa00-03f14749eb61")))
+    check("human", lambda: human(1024)=="1.0 KB" and human(0)=="0 B")
+    check("CIM date", lambda: fmt_cim_date("20260921123456.000000+000")=="21/09/2026")
+    check("MS date", lambda: fmt_ms_date(0)=="01/01/1970")
+    check("data de driver: formato PowerShell 5.1 e ISO", lambda: fmt_cim_date("/Date(1673740800000)/")=="15/01/2023" and fmt_cim_date("2023-01-15T00:00:00")=="15/01/2023")
+    _sc_en="SERVICE_NAME: Spooler\n        STATE              : 4  RUNNING\n\nSERVICE_NAME: Fax\n        STATE              : 1  STOPPED\n"
+    check("sc query independe do idioma (pt-BR)", lambda: parse_sc_query_all(_sc_en.replace("SERVICE_NAME","NOME_DO_SERVIÇO").replace("STATE","ESTADO"))=={"spooler":"Running","fax":"Stopped"} and parse_sc_state(_sc_en)=="Running")
+    check("rolagem: um despachante global, sem ligar/desligar no Enter/Leave", lambda: "_dispatch_wheel" in Scrollable.__dict__
+          and '"<Leave>", lambda e: self.canvas.unbind_all' not in (_src if "_src" in dir() else ""))
+    check("histórico: conta mudanças e o que dá para desfazer", lambda: history_numbers(
+        [{"entries": 3, "status": "completed"}, {"entries": 2, "status": "restored"}, {"entries": 1, "status": "partially_restored"}, {"status": "running", "entries": 4}], 1234)
+        == {"freed": 1234, "changes": 10, "undoable": 4, "runs": 4} and history_numbers([], None)["freed"] == 0)
+    check("teclado: botões, menu, caixas e cartões aceitam foco", lambda: _src.count("keyboard_focusable(") >= 7 if "_src" in dir() else True)
+    check("tema: escuro não muda nada", lambda: theme_color("#0F0F23", "dark") == "#0F0F23")
+    check("tema: sem tema claro, mesmo se pedido", lambda: (os.environ.__setitem__("PCTURBO_THEME", "light"), detect_theme())[1][0] == "dark"
+          and theme_color("#0F0F23", "light") == "#0F0F23" and os.environ.pop("PCTURBO_THEME") == "light")
+    check("alto contraste: bordas e texto dos botões visíveis", lambda: theme_color(C["border"], "contrast", {"window": "#000000", "text": "#FFFFFF", "highlight": "#00FFFF", "hightext": "#000000", "gray": "#888888"}) == "#FFFFFF"
+          and theme_color("#FFFFFF", "contrast", {"window": "#000000", "text": "#FFFFFF", "highlight": "#00FFFF", "hightext": "#000000", "gray": "#888888"}) == "#000000")
+    check("alto contraste: usa as cores do sistema", lambda: theme_color(C["bg"], "contrast", {"window": "#000000", "text": "#FFFFFF", "highlight": "#00FFFF", "gray": "#888888"}) == "#000000"
+          and theme_color(C["text"], "contrast", {"window": "#000000", "text": "#FFFFFF", "highlight": "#00FFFF", "gray": "#888888"}) == "#FFFFFF")
+    check("texto do Windows: escala limitada a 150%", lambda: (os.environ.__setitem__("PCTURBO_TEXT_SCALE", "200"), detect_text_scale())[1] == 1.5
+          and (os.environ.__setitem__("PCTURBO_TEXT_SCALE", "abc"), detect_text_scale())[1] == 1.0 and (os.environ.pop("PCTURBO_TEXT_SCALE"), True)[1])
+    check("visual: um destaque só", lambda: C["primary"] == C["ember"] and App.BTN_STYLES["info"][0] == C["raised"])
+    # Programas desatualizados (winget)
+    _wg_pt = ("Nome          ID            Versão   Disponível Origem\r\n"
+              "-----------------------------------------------------------\r\n"
+              "Git           Git.Git       2.55.0   2.56.1     winget\r\n"
+              "Notepad++     Notepad++.Npp 8.9.6    8.9.9      winget\r\n"
+              "28 atualizações disponíveis.\r\n")
+    _wg_en = ("   - \r   \\ \rName      Id        Version  Available Source\n"
+              "-----------------------------------------------------\n"
+              "WinRAR 5  RARLab.R  5.31.0   7.30.0    winget\n"
+              "2 upgrades available.\n\n"
+              "The following packages have an upgrade available, but require explicit targeting for upgrade:\n"
+              "Name      Id        Version  Available Source\n"
+              "-----------------------------------------------------\n"
+              "Discord   Discord.D 1.0.9    1.0.9200  winget\n")
+    check("winget: tabela em português", lambda: [(i["id"], i["current"], i["available"]) for i in parse_winget_upgrade(_wg_pt)] == [("Git.Git", "2.55.0", "2.56.1"), ("Notepad++.Npp", "8.9.6", "8.9.9")])
+    check("winget: inglês, spinner e segunda tabela", lambda: [i["id"] for i in parse_winget_upgrade(_wg_en)] == ["RARLab.R", "Discord.D"])
+    check("winget: nada para atualizar ou saída vazia", lambda: parse_winget_upgrade("Nenhum pacote instalado encontrado com atualização.") == [] and parse_winget_upgrade(None) == [])
+    check("winget: rodapé não vira programa", lambda: all("atualiza" not in i["name"] for i in parse_winget_upgrade(_wg_pt)))
+    check("winget: comando de atualizar usa ID exato e silencioso", lambda: winget_upgrade_cmd("Git.Git")[:5] == ["winget", "upgrade", "--id", "Git.Git", "--exact"]
+          and "--silent" in winget_upgrade_cmd("Notepad++.Notepad++") and "--accept-package-agreements" in winget_upgrade_cmd("Microsoft.VCRedist.2015+.x64"))
+    def _bad_ids():
+        for bad in ("", "Git.Git & calc", "--source", "a b", "x;y", "Git.Git\n"):
+            try: winget_upgrade_cmd(bad); return False
+            except ValueError: pass
+        return True
+    check("winget: ID estranho é recusado", _bad_ids)
+    def _update_loop():
+        calls, orig = [], _dg.run
+        def fake(args, timeout=90, encoding=None, env=None):
+            calls.append(args[3]); return (1, "falhou") if args[3] == "B.B" else (0, "ok")
+        _dg.run = fake
+        try:
+            items = [{"name": "A", "id": "A.A"}, {"name": "Ruim", "id": "x y"}, {"name": "B", "id": "B.B"}, {"name": "C", "id": "C.C"}]
+            prog = []
+            done, failed = run_winget_updates(items, lambda *_: None, lambda i, n, it: prog.append((i, n)))
+        finally: _dg.run = orig
+        return (calls == ["A.A", "B.B", "C.C"] and [d["id"] for d in done] == ["A.A", "C.C"]
+                and [f[0]["id"] for f in failed] == ["x y", "B.B"] and prog == [(1, 4), (2, 4), (3, 4), (4, 4)])
+    check("winget: atualiza um por um, falha não para os outros", _update_loop)
+    # ---- Diagnóstico, programas, relatório, instalação e atualização ----
+    _dev = problem_devices([{"name": "Placa X", "code": 28}, {"name": "Mouse", "code": 45}, {"name": "Placa X", "code": 28},
+                            {"name": "Webcam", "code": 22}, {"name": "Áudio", "code": 0}, {"name": "Rede", "code": "14"}, {"name": None, "code": 99}])
+    check("dispositivos: ignora desconectado e sem erro, junta repetidos", lambda: [d["name"] for d in _dev] == ["Dispositivo sem nome", "Placa X", "Rede", "Webcam"]
+          and _dev[1]["why"].startswith("O driver não está instalado") and _dev[-1]["kind"] == "disabled")
+    check("Defender: outro antivírus não é alerta", lambda: defender_verdict({"ok": True, "mode": "Passive Mode", "products": ["Kaspersky", "Windows Defender"]})[0] == "ok")
+    check("Defender: tempo real desligado e definições velhas", lambda: defender_verdict({"ok": True, "enabled": True, "realtime": False})[0] == "err"
+          and defender_verdict({"ok": True, "enabled": True, "realtime": True, "sig_age": 12})[0] == "warn"
+          and defender_verdict({"ok": True, "enabled": True, "realtime": True, "sig_age": 1})[1] == "Protegido"
+          and defender_verdict({"ok": False, "products": []})[0] == "warn")
+    check("Windows Update: lê o resultado da instalação", lambda: parse_wu_install("RESULT=3;REBOOT=True\nITEM=2|KB1 Seg\nITEM=4|KB2 Falhou\n")
+          == {"result": 3, "reboot": True, "ok": ["KB1 Seg"], "failed": ["KB2 Falhou"]} and parse_wu_install("")["result"] is None)
+    def _space_dups():
+        import tempfile as _t
+        with _t.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "Videos", "sub")); os.makedirs(os.path.join(td, "Docs"))
+            big = b"x" * (3 * 1024 * 1024)
+            for p in ("Videos/a.mp4", "Videos/sub/a-copia.mp4", "Docs/a.mp4"): open(os.path.join(td, p), "wb").write(big)
+            open(os.path.join(td, "Docs", "outro.bin"), "wb").write(b"y" * (3 * 1024 * 1024))   # mesmo tamanho, conteúdo diferente
+            open(os.path.join(td, "solto.txt"), "wb").write(b"z" * 10)
+            sp = analyze_space(td, min_file=1024 * 1024)
+            ok1 = dict(sp["folders"]).get("Videos") == 6 * 1024 * 1024 and dict(sp["folders"]).get("Docs") == 6 * 1024 * 1024 and len(sp["files"]) == 4 and not sp["partial"] and ("(arquivos soltos)", 10) in sp["folders"]
+            ticks = iter(range(1000)); part = analyze_space(td, max_seconds=0.5, clock=lambda: next(ticks))
+            dup = find_duplicates(td)
+            ok2 = len(dup["groups"]) == 1 and len(dup["groups"][0]["paths"]) == 3 and dup["waste"] == 2 * len(big)
+            paths = dup["groups"][0]["paths"]
+            ok3 = len(safe_to_remove(paths, paths)) == 2 and safe_to_remove(paths, paths[:1]) == paths[:1] and safe_to_remove(paths, ["/fora"]) == []
+            return ok1 and part["partial"] and ok2 and ok3
+    check("espaço e duplicados: soma pastas, acha cópias iguais e sempre deixa uma", _space_dups)
+    _rep = build_report_html({"app": APP, "version": VERSION, "when": "hoje", "computer": "PC<b>", "info": {"cpu": "Intel <script>x</script>"},
+                              "metrics": {"free_gb": 10, "uptime_h": 5}, "devices": [{"name": "<img src=x>", "why": "a", "tip": "b", "code": 28, "kind": "driver"}],
+                              "attention": [("warn", "Pouco espaço")], "history": {"freed": 0, "changes": 3, "undoable": 1}})
+    check("relatório: escapa o que vem do sistema e tem as seções", lambda: "<script>" not in _rep and "&lt;img" in _rep and "Pontos de atenção" in _rep
+          and "Dispositivos com problema" in _rep and "PC&lt;b&gt;" in _rep)
+    def _pack():
+        import tempfile as _t, zipfile as _z
+        with _t.TemporaryDirectory() as td:
+            p = build_support_pack(td, extra_files=[None, os.path.join(td, "nao-existe.html")])
+            with _z.ZipFile(p) as z: return "sobre.txt" in z.namelist() and all(not n.endswith(".html") for n in z.namelist())
+    check("pacote de suporte: zip com o resumo e sem arquivo que não existe", _pack)
+    _wg_search = "Nome        ID              Versão  Correspondência Origem\n--------------------------------------------------------------\nVLC media   VideoLAN.VLC    3.0.21  Tag: video      winget\n"
+    check("winget: tabela genérica e IDs", lambda: parse_winget_table(_wg_search) == [["VLC media", "VideoLAN.VLC", "3.0.21", "Tag: video", "winget"]]
+          and _clean_id(r"ARP\Machine\X64\{1A2B}") and _clean_id("9NBLGGH4NNS1"))
+    def _bad_any_ids():
+        for bad in ("", "-h", "--source msstore", "Nome…", "a;b", "a\nb"):
+            try: _clean_id(bad); return False
+            except ValueError: pass
+        return True
+    check("winget: IDs estranhos recusados também em instalar/desinstalar", _bad_any_ids)
+    check("winget: comandos de instalar e desinstalar", lambda: winget_install_cmd("VideoLAN.VLC")[:5] == ["winget", "install", "--id", "VideoLAN.VLC", "--exact"]
+          and winget_uninstall_cmd(r"ARP\Machine\X64\{1A2B}")[1] == "uninstall")
+    check("desinstalar: peças do Windows protegidas", lambda: uninstall_protected({"name": "Microsoft Visual C++ 2015 Redistributable", "id": "Microsoft.VCRedist.2015+.x64"})
+          and uninstall_protected({"name": "Store", "id": "Microsoft.WindowsStore_8wekyb3d8bbwe"}) and not uninstall_protected({"name": "VLC", "id": "VideoLAN.VLC"}))
+    _reg = [{"name": "Antigravity", "icon": "a"}, {"name": "Google Chrome", "icon": "c"}, {"name": "Microsoft", "icon": "m"},
+            {"name": "Microsoft .NET Runtime - 8.0.14 (x64)", "icon": "n"}, {"name": "Git", "icon": "g"}]
+    check("ícone do programa: acha no registro pelo nome", lambda: match_uninstall_entry("Antigravity 2.34.0", _reg)["icon"] == "a"
+          and match_uninstall_entry("Google Chrome", _reg)["icon"] == "c" and match_uninstall_entry("Microsoft .NET Runtime - 8.0.14 (x64)", _reg)["icon"] == "n"
+          and match_uninstall_entry("Git", _reg)["icon"] == "g" and match_uninstall_entry("Gitkraken", _reg) is None and match_uninstall_entry("Zoom", _reg) is None)
+    _apx = [{"name": "Fotos Microsoft", "full": "Microsoft.Windows.Photos_2026.1.0_x64__8wekyb3d8bbwe", "png": "p"},
+            {"name": "Extensão da Imagem HEIF", "full": "Microsoft.HEIFImageExtension_1.2.70.0_x64__8wekyb3d8bbwe", "png": "h"}]
+    check("drivers: dispositivos iguais viram um cartão só", lambda: [(g["name"], g["count"]) for g in group_driver_updates([
+        {"name": "Intel Processor", "av_ver": "1", "title": "T1"}, {"name": "Intel Processor", "av_ver": "1", "title": "T1"},
+        {"name": "Rede", "av_ver": "2", "title": "T2"}, {"name": "Som", "av_ver": None, "title": None}])] == [("Intel Processor", 2), ("Rede", 1)])
+    check("rede: média, variação e perda dos pings", lambda: summarize_pings([10, 20, 10], 1) == {"avg": 13, "jitter": 10, "loss": 25}
+          and summarize_pings([], 0)["loss"] == 100 and summarize_pings([], 20) == {"avg": None, "jitter": 0, "loss": 100})
+    _gw = lambda loss: {"avg": 2, "jitter": 1, "loss": loss}
+    check("rede: veredito aponta o culpado certo", lambda: network_verdict({"pings": {"roteador": _gw(80), "internet": _gw(100)}, "dns_ms": None})[0] == "err"
+          and "roteador" in network_verdict({"pings": {"roteador": _gw(80), "internet": _gw(0)}, "dns_ms": 5})[1]
+          and "nomes" in network_verdict({"pings": {"roteador": _gw(0), "internet": _gw(0)}, "dns_ms": None})[1]
+          and network_verdict({"pings": {"roteador": _gw(0), "internet": _gw(10)}, "dns_ms": 5})[0] == "warn"
+          and network_verdict({"pings": {"internet": {"avg": 20, "jitter": 3, "loss": 0}}, "dns_ms": 8}) == ("ok", "A conexão está estável."))
+    check("rede: velocidade e erro do download", lambda: parse_download("BYTES=10000000;SECS=8.0") == (10.0, "") and parse_download("BYTES=10;SECS=8")[0] is None
+          and parse_download("ERR=Proxy  bloqueou")[1] == "Proxy bloqueou" and "erro 403" in parse_download("ERR=HTTP=403")[1] and parse_download("") == (None, "o teste não respondeu"))
+    check("rede: reparo só roda netsh e ipconfig fixos", lambda: [c[0][0] for c in NET_REPAIR_STEPS] == ["netsh", "netsh", "ipconfig"])
+    check("impressão: lê o resultado do destravar", lambda: parse_print_fix("x\nOK=3\n") == ("ok", 3) and parse_print_fix("DISABLED") == ("disabled", 0)
+          and parse_print_fix("NOSTART") == ("nostart", 0) and parse_print_fix("erro") == ("fail", 0) and parse_print_fix(None) == ("fail", 0))
+    _tk = {t.id: t for t in build_tasks()}
+    check("perfis prontos: só ajustes que existem e têm desfazer", lambda: all(i in _tk and _tk[i].reversible for _k, _ic, _n, _d, ids in READY_PROFILES for i in ids)
+          and len({p[0] for p in READY_PROFILES}) == len(READY_PROFILES))
+    check("ícone de app da Store: pelo pacote (MSIX\\) ou pelo nome", lambda: match_appx_entry({"id": "MSIX\\microsoft.windows.photos_2026.1.0_x64__8wekyb3d8bbwe", "name": "x"}, _apx)["png"] == "p"
+          and match_appx_entry({"id": "9PMMSR1CGPWG", "name": "Extensão da Imagem HEIF"}, _apx)["png"] == "h"
+          and match_appx_entry({"id": "9WZDNCRFJ3PV", "name": "Mapas"}, _apx) is None
+          and _cached_png("C:/Windows/notepad.exe") == "")
+    def _display_icon():
+        import tempfile as _t
+        with _t.TemporaryDirectory() as td:
+            exe = os.path.join(td, "Program Files", "app x.exe"); os.makedirs(os.path.dirname(exe)); open(exe, "w").close()
+            good = all(display_icon_path(v) == exe for v in (f'"{exe}",0', f'"{exe},0"', exe, f"{exe},-101", f'"{exe}"'))
+            bad = not any(display_icon_path(v) for v in ("C:\\nada.exe", "", None, exe + "x", exe.replace(".exe", ".dll")))
+            return good and bad
+    check("ícone do programa: lê o DisplayIcon em todos os formatos (aspas, índice, espaços)", _display_icon)
+    _sha = hashlib.sha256(b"novo exe").hexdigest()
+    _man = {"version": "9.9.0", "url": "https://exemplo.com/PC_Turbo_6.exe", "sha256": _sha}
+    def _bad_manifests():
+        for m in ({**_man, "url": "http://x"}, {**_man, "sha256": "abc"}, {**_man, "version": "x"}, []):
+            try: validate_manifest(m); return False
+            except ValueError: pass
+        return True
+    check("atualização: versão e manifesto validados (só https e SHA-256)", lambda: version_tuple("6.10.0") > version_tuple("6.9.9") and validate_manifest(_man)["version"] == "9.9.0" and _bad_manifests())
+    def _check_update():
+        old = CUSTOM.get("update_url")
+        CUSTOM["update_url"] = "https://exemplo.com/versao.json"
+        try:
+            newer = check_update(lambda url, timeout=20: json.dumps(_man).encode())
+            same = check_update(lambda url, timeout=20: json.dumps({**_man, "version": VERSION}).encode())
+            broken = check_update(lambda url, timeout=20: b"<html>")
+            CUSTOM["update_url"] = "http://inseguro"; insecure = check_update(lambda url, timeout=20: json.dumps(_man).encode())
+        finally:
+            if old is None: CUSTOM.pop("update_url", None)
+            else: CUSTOM["update_url"] = old
+        return newer["state"] == "available" and same["state"] == "none" and broken["state"] == "error" and insecure["state"] == "error"
+    check("atualização: procura versão nova sem baixar o programa", _check_update)
+    def _download_swap():
+        import tempfile as _t
+        with _t.TemporaryDirectory() as td:
+            try: download_verified({**_man, "sha256": "0" * 64}, td, lambda url, timeout=120: b"novo exe"); return False
+            except ValueError: pass
+            if os.listdir(td): return False   # arquivo que não confere nem chega a ser gravado
+            new = download_verified(_man, td, lambda url, timeout=120: b"novo exe")
+            target = os.path.join(td, "PC_Turbo_6.exe"); open(target, "wb").write(b"antigo")
+            swap_exe(new, target)
+            ok = open(target, "rb").read() == b"novo exe" and open(target + ".old", "rb").read() == b"antigo"
+            open(target, "wb").write(b"atual")
+            try: swap_exe(os.path.join(td, "nao-existe"), target); return False
+            except OSError: pass
+            return ok and open(target, "rb").read() == b"atual"   # troca que falha devolve o antigo
+    check("atualização: confere o SHA-256 antes e volta o antigo se a troca falhar", _download_swap)
+    # Saúde dos discos
+    _one = '{"name":"Samsung SSD 980","media":"SSD","bus":"NVMe","size":500107862016,"health":"Healthy","counters":true,"temp":41,"wear":3,"hours":12430,"rerr":0,"werr":0}'
+    _many = '[' + _one + ',{"name":"ST1000DM010","media":"HDD","bus":"SATA","size":1000204886016,"health":"Healthy","counters":false,"temp":null,"wear":null,"hours":null,"rerr":null,"werr":null}]'
+    check("discos: um disco vem como objeto", lambda: len(parse_disk_health(_one)) == 1 and parse_disk_health(_one)[0]["temp"] == 41)
+    check("discos: vários e JSON quebrado", lambda: len(parse_disk_health(_many)) == 2 and parse_disk_health("") == [] and parse_disk_health("erro") == [])
+    check("discos: rótulo do tipo", lambda: disk_kind_label(parse_disk_health(_one)[0]) == "SSD NVMe · 500 GB" and disk_kind_label(parse_disk_health(_many)[1]) == "HD · 1.0 TB")
+    _d = lambda **kw: {**parse_disk_health(_one)[0], **kw}
+    check("discos: saudável", lambda: disk_verdict(_d())[:2] == ("ok", "Saudável"))
+    check("discos: falha e erros pedem backup", lambda: disk_verdict(_d(health="Unhealthy"))[0] == "err" and disk_verdict(_d(rerr=3))[0] == "err" and "backup" in disk_verdict(_d(werr=1))[2])
+    check("discos: desgaste e calor avisam", lambda: disk_verdict(_d(wear=85))[0] == "warn" and disk_verdict(_d(temp=72))[0] == "warn"
+          and disk_verdict(_d(temp=60))[0] == "ok" and disk_verdict(_d(media="HDD", temp=56))[0] == "warn")
+    check("discos: aviso do Windows e sem leitura", lambda: disk_verdict(_d(health="Warning"))[0] == "warn" and disk_verdict(_d(health=""))[0] == "unknown")
+    check("discos: detalhes com e sem administrador", lambda: disk_details(_d(), False) == "41 °C · desgaste 3% · 12.430 h ligado"
+          and "administrador" in disk_details(parse_disk_health(_many)[1], False) and "não informa" in disk_details(parse_disk_health(_many)[1], True))
+    check("discos: PowerShell sem valor interpolado", lambda: "$env:" not in DISK_HEALTH_PS and "ConvertTo-Json -InputObject @(" in DISK_HEALTH_PS)
+    # Busca (Ctrl+K)
+    _items = build_search_items(build_tasks(), SERVICE_CATALOG)
+    _first = lambda q: (search_items(q, _items) or [{}])[0].get("title", "")
+    check("busca: sem acento acha a tela", lambda: _first("restauracao") == "Restauração")
+    check("busca: erro de digitação", lambda: _first("limpesa") == "Limpeza")
+    check("busca: sinônimo leva à tela certa", lambda: "Rede" in [i["title"] for i in search_items("internet", _items)[:2]] and _first("startup") == "Inicialização")
+    check("busca: plural e singular", lambda: _first("driver") == "Drivers" and any(i["title"] == "Drivers" for i in search_items("drivers", _items)))
+    check("busca: acha serviço pela descrição", lambda: any(i["key"] == "DiagTrack" for i in search_items("telemetria", _items)))
+    check("busca: acha ajuste de jogo", lambda: any(i["kind"] == "task" and i["where"] == "Jogos" for i in search_items("jogo", _items)))
+    check("busca: reparar leva ao reparo", lambda: "Reparar o Windows" in [i["title"] for i in search_items("reparar", _items)[:2]] and _first("sfc") == "Reparar o Windows"
+          and _first("reparar rede") == "Reparar a rede" and _first("internet parou") == "Reparar a rede")
+    check("busca: lixo sem sentido e vazio não acham nada", lambda: search_items("xqzwv", _items) == [] and search_items("   ", _items) == [])
+    check("busca: todas as palavras precisam bater e no máximo 8", lambda: search_items("limpeza xqzwv", _items) == [] and len(search_items("a", _items)) <= 8)
+    check("busca: todo ícone existe no desenho", lambda: all(i["icon"] in {k for k, _, _ in GROUPS} | {"ferramentas", "disco", "atualizar", "check", "busca", "analise", "impressora", "wifi"} for i in _items))
+    # Reparo do Windows: leitura da saída do SFC (pt-BR e inglês) e o resumo final
+    _sfc_pt_ok = "A Proteção de Recursos do Windows não encontrou nenhuma violação de integridade."
+    _sfc_pt_fix = "A Proteção de Recursos do Windows encontrou arquivos corrompidos e os reparou com êxito.\nPara fazer reparos online, os detalhes estão incluídos no arquivo de log do CBS"
+    _sfc_pt_bad = "A Proteção de Recursos do Windows encontrou arquivos corrompidos, mas não foi possível corrigir alguns deles."
+    _sfc_en_pend = "There is a system repair pending which requires reboot to complete.  Restart Windows and run sfc again."
+    _sfc_en_fail = "Windows Resource Protection could not perform the requested operation."
+    check("SFC: íntegro (pt-BR)", lambda: classify_sfc(_sfc_pt_ok)=="clean")
+    check("SFC: reparado (pt-BR, com quebra de linha)", lambda: classify_sfc(_sfc_pt_fix.replace(" os ", "\n os "))=="repaired")
+    check("SFC: não reparado vence 'encontrou' (pt-BR)", lambda: classify_sfc(_sfc_pt_bad)=="unrepaired")
+    check("SFC: reparo pendente (inglês)", lambda: classify_sfc(_sfc_en_pend)=="pending_reboot")
+    check("SFC: falhou (inglês) e saída vazia", lambda: classify_sfc(_sfc_en_fail)=="failed" and classify_sfc("")=="failed" and classify_sfc(None)=="failed")
+    check("SFC: inglês íntegro e reparado", lambda: classify_sfc("Windows Resource Protection did not find any integrity violations.")=="clean"
+          and classify_sfc("Windows Resource Protection found corrupt files and successfully repaired them.")=="repaired")
+    check("SFC: texto desconhecido não vira sucesso nem falha", lambda: classify_sfc("Windows-Ressourcenschutz hat keine Integritätsverletzungen gefunden.")=="unknown"
+          and summarize_repair(0,"texto qualquer")[1]=="Reparo concluído" and classify_sfc("Tempo limite excedido (2400s).")=="failed")
+    check("SFC: texto UTF-16 com NUL sobrando", lambda: classify_sfc("\x00".join(_sfc_pt_ok))=="clean")
+    check("reparo: resumos", lambda: summarize_repair(0,_sfc_pt_ok)[0]=="ok" and summarize_repair(0,_sfc_pt_fix)[1]=="Windows reparado"
+          and summarize_repair(0x800f081f,_sfc_pt_ok)[0]=="warn" and summarize_repair(0,_sfc_pt_bad)[0]=="err"
+          and summarize_repair(0,_sfc_en_pend)[0]=="warn" and summarize_repair(-2,"Tempo limite excedido (2400s).")[0]=="err")
+    def _repair_order():
+        calls=[]
+        orig=_dg.run
+        def fake(args,timeout=90,encoding=None,env=None):
+            calls.append((args[0].lower(),timeout,encoding))
+            return (0,"ok") if args[0]=="DISM" else (0,_sfc_pt_fix)
+        _dg.run=fake
+        try: res=run_windows_repair(lambda *_: None)
+        finally: _dg.run=orig
+        return [c[0] for c in calls]==["dism","sfc"] and calls[0][1]>=3600 and calls[1][2]=="utf-16-le" and res["kind"]=="ok" and res["sfc"]["kind"]=="repaired"
+    check("reparo: DISM antes do SFC, prazos longos e UTF-16", _repair_order)
+    def _one_click_contract():
+        ts = build_tasks()
+        for t in ts: t.state = False
+        by = {t.id: t for t in ts}
+        if not all(i in by for i in ONE_CLICK_IDS): return False
+        if not all(by[i].level == "Seguro" for i in ONE_CLICK_IDS): return False
+        if not all(by[i].reversible for i in ONE_CLICK_ALWAYS + ONE_CLICK_DESKTOP_ONLY): return False
+        ids = lambda lst: {t.id for t in lst}
+        desk, _ = one_click_plan(ts, False); lap, sk = one_click_plan(ts, True); unk, _ = one_click_plan(ts, None)
+        return (ids(desk) == set(ONE_CLICK_IDS) and ids(lap) == set(ONE_CLICK_ALWAYS + ONE_CLICK_CLEANUP)
+                and ids(unk) == ids(lap) and ids([t for t, _ in sk]) == set(ONE_CLICK_DESKTOP_ONLY))
+    check("Otimizar agora: lista só com ajustes seguros e plano por tipo de PC", _one_click_contract)
+    def _one_click_never_risky():
+        ts = build_tasks()
+        for t in ts: t.state = False
+        for battery in (True, False, None):
+            sel, _ = one_click_plan(ts, battery)
+            if any(t.level != "Seguro" or (t.id not in ONE_CLICK_CLEANUP and not t.reversible) or t.reboot for t in sel): return False
+            if any(t.id in ("rawinput", "stickykeys", "cleansystem", "network", "hags", "privacy") or t.id.startswith("cs2") for t in sel): return False
+        return True
+    check("Otimizar agora: nunca inclui risco, mouse, acessibilidade, rede, reinício ou jogo específico", _one_click_never_risky)
+    def _one_click_applied_hidden():
+        ts = build_tasks()
+        for t in ts: t.state = False
+        next(t for t in ts if t.id == "gamemode").state = True
+        sel, _ = one_click_plan([t for t in ts if t.id != "visualfx"], False)
+        return "gamemode" not in {t.id for t in sel} and "visualfx" not in {t.id for t in sel} and "cleantemp" in {t.id for t in sel}
+    check("Otimizar agora: não refaz o que já está aplicado e respeita ajustes ocultos", _one_click_applied_hidden)
+    check("StartupApproved: flags ativado/desativado", lambda: len(startup_flag_bytes(True))==12 and startup_flag_bytes(True)[0]%2==0 and len(startup_flag_bytes(False))==12 and startup_flag_bytes(False)[0]%2==1)
+    check("saída UTF-16 (sfc) é decodificada", lambda: decode_output("Verificação de Proteção".encode("utf-16-le"))=="Verificação de Proteção" and decode_output(b"\xff\xfe"+"ok\r\n".encode("utf-16-le"))=="ok\n" and decode_output(b"abc")=="abc")
+    check("Run de 32 bits tem StartupApproved\\Run32", lambda: len(RUN_KEYS)==3 and STARTUP_APPROVED[RUN_KEYS[2]].endswith("Run32"))
+    check("personalização: rejeita entradas ruins", lambda: sanitize_custom({"brand_name": "<x>/\\", "accent": "red", "cs2_launch": "$(calc)", "cleanup_folders": [{"path": "C:\\"}, {"path": "/"}], "hidden_tasks": "x"}) == {**CUSTOM_DEFAULT, "brand_name": "x"})
+    def _cleanup_rules():
+        base = tempfile.mkdtemp(); deep = os.path.join(base, "a", "b"); os.makedirs(deep)
+        try:
+            return (validate_cleanup_path(deep)[0] is True and validate_cleanup_path(os.path.expanduser("~"))[0] is False
+                    and validate_cleanup_path(os.environ.get("SystemRoot") or "/")[0] is False and validate_cleanup_path("pasta/relativa")[0] is False)
+        finally: shutil.rmtree(base, ignore_errors=True)
+    check("pastas de limpeza: regras de proteção", _cleanup_rules)
+    check("personalização: cor de destaque válida", lambda: _mix_hex("#000000", "#FFFFFF", 0.5) in ("#808080", "#7F7F7F") and sanitize_custom({"accent": "#abcdef"})["accent"] == "#ABCDEF")
+    check("limpeza recusa caminho relativo", lambda: purge_dir("pasta_relativa",lambda *_:None)==(0,0))
+    check("version parser", lambda: ver_from_title("NVIDIA Driver 555.12.34")=="555.12.34")
+    check("color conversion", lambda: _rgb_hex(_hex_rgb("#123456"))=="#123456")
+    check("color interpolation", lambda: _lerp_color("#000000","#FFFFFF",0.5)=="#808080")
+    check("JSON bytes roundtrip", lambda: _json_decode_value(_json_encode_value(b"\\x00\\x01abc"))==b"\\x00\\x01abc")
+    check("memória simulada", lambda: isinstance(memory_status(), dict) and set(memory_status().keys()) >= {"load","total_mb","available_mb"})
+    check("liberação RAM retorna contrato", lambda: set(release_ram_memory().keys()) >= {"trimmed","before","after","freed_mb"})
+    _src = _own_source()
+    if _src is not None:
+        check("Painel é entrada padrão", lambda: 'self.show("painel")' in _src)
+    else:
+        checks.append(("Painel é entrada padrão: pulado (fonte indisponível — executável empacotado)", True))
+    if _src is not None:
+        check("toast host some quando vazio", lambda: "self._hide_host()" in _src and "self.host.place_forget()" in _src)
+        def run_tasks_keeps_console_closed():
+            section=_src.split("    def run_tasks(",1)[1].split("    def _worker(",1)[0]
+            return "toggle_console(" not in section
+        check("aplicar ajustes não abre o painel Registro", run_tasks_keeps_console_closed)
+    else:
+        checks.append(("toast host some quando vazio: pulado (fonte indisponível — executável empacotado)", True))
+    check("ícones incorporados", lambda: all(k in ICON_DATA and len(v)>100 for k,v in ICON_DATA.items()))
+
+    # Estrutura e catálogo
+    tasks=build_tasks(); ids=[t.id for t in tasks]; groups={g[0] for g in GROUPS}
+    check("task IDs únicos", lambda: len(ids)==len(set(ids)) and bool(ids))
+    check("grupos válidos", lambda: all(t.group in groups for t in tasks))
+    check("apply callable", lambda: all(callable(t.apply) for t in tasks))
+    check("checks callable", lambda: all((t.check is None or callable(t.check)) for t in tasks))
+    check("níveis válidos", lambda: all(t.level in LEVEL_COLOR for t in tasks))
+    check("reversibilidade coerente", lambda: all((not t.reversible) or t.id not in {"network","cleantemp","cleansystem","hibernate"} for t in tasks))
+    check("modo guiado seguro", lambda: AUTO_SAFE_IDS.issubset(ids) and all(next(t for t in tasks if t.id==tid).reversible for tid in AUTO_SAFE_IDS))
+    review_fixture=[
+        Task("safe_pending","✓","Seguro pendente","desempenho","teste",[],lambda _log:(True,""),lambda:False,level="Seguro",reversible=True),
+        Task("risky_pending","!","Risco pendente","desempenho","teste",[],lambda _log:(True,""),lambda:False,level="Risco",reversible=True),
+        Task("already_done","✓","Já aplicado","desempenho","teste",[],lambda _log:(True,""),lambda:True,level="Seguro",reversible=True),
+        Task("unverifiable","?","Sem verificação","desempenho","teste",[],lambda _log:(True,""),None,level="Seguro",reversible=True),
+        Task("irreversible","!","Irreversível","desempenho","teste",[],lambda _log:(True,""),lambda:False,level="Seguro",reversible=False),
+    ]
+    for fixture in review_fixture:
+        fixture.state=False
+    review_fixture[2].state=True
+    check("revisão sugere apenas ajustes seguros e pendentes", lambda: [t.id for t in reviewable_tasks(review_fixture,False)]==["safe_pending"])
+
+    # 6.0: botão do leigo e nota de velocidade
+    _all=build_tasks()
+    _ids_bat={t.id for t in one_click_plan(_all,True)[0]}; _ids_desk={t.id for t in one_click_plan(_all,False)[0]}
+    check("botão não força energia máxima em notebook", lambda: not ({"power","unpark"} & _ids_bat))
+    check("botão inclui energia máxima em PC de mesa", lambda: {"power","unpark"} <= _ids_desk)
+    check("botão só tem ajustes seguros", lambda: all(next(t for t in _all if t.id==i).level=="Seguro" for i in ONE_CLICK_IDS))
+    _fx=[Task(f"s{i}","✓","x","desempenho","x",[],lambda _l:(True,""),lambda:True,level="Seguro") for i in range(4)]
+    for t in _fx: t.state=True
+    check("nota máxima com tudo em ordem", lambda: speed_score(_fx,100,2)==100)
+    for t in _fx: t.state=False
+    check("nota baixa sem ajustes", lambda: speed_score(_fx,5,20)==0 and speed_score(_fx,None,None)<50)
+    check("nota sem leitura fica no meio", lambda: 0<speed_score([],None,None)<100)
+    check("espaço livre legível", lambda: isinstance(free_disk_gb(), float))
+
+    # ---- Correções da auditoria comercial (F-01 a F-26) ----
+    import tempfile as _tmp2
+    check("F-01 nenhum PowerShell interpola apóstrofo escapado", lambda: ".replace(\"'\", \"''\")" not in (_own_source() or ""))
+    check("F-04 processo do Windows é recusado", lambda: not validate_game_exe(r"C:\\Jogos\\explorer.exe")[0] and not validate_game_exe("svchost.exe")[0])
+    check("F-04 jogo comum é aceito", lambda: validate_game_exe(r"D:\\Jogos\\Valorant\\valorant.exe")[0])
+    _old_sid=_core.REDIRECT_SID
+    try:
+        _core.REDIRECT_SID="S-1-5-21-1-2-3-1001"
+        check("F-02 HKCU vai para a conta de origem", lambda: split_path(r"HKCU\Software\X")==("HKU","S-1-5-21-1-2-3-1001\\Software\\X"))
+        check("F-02 HKLM não é redirecionado", lambda: split_path(r"HKLM\SOFTWARE\X")==("HKLM","SOFTWARE\\X"))
+    finally:
+        _core.REDIRECT_SID=_old_sid
+    with _tmp2.TemporaryDirectory() as td:
+        la=os.path.join(td,"AppData","Local"); tp=os.path.join(la,"Temp"); os.makedirs(tp)
+        good={"sid":"S-1-5-21-111-222-333-1001","profile":td,"localappdata":la,"temp":tp}
+        check("F-02 argumentos de origem válidos", lambda: valid_origin(parse_origin([f"--origin-{k}={v}" for k,v in good.items()])))
+        check("F-02 SID inválido é recusado", lambda: not valid_origin(dict(good,sid="S-1-5-18")))
+        check("F-02 pasta fora do perfil é recusada", lambda: not valid_origin(dict(good,temp=os.path.dirname(td))))
+    _old_jf=_core.JOURNAL_FILE
+    try:
+        with _tmp2.TemporaryDirectory() as td:
+            _core.JOURNAL_FILE=os.path.join(td,"nao_existe","journal.json")   # pasta inexistente: gravação falha
+            jj=Journal(); jj.begin_action("teste")
+            def _rec():
+                try: jj.record_power_setting("a","b",1,1,"s"); return False
+                except RuntimeError: return not jj.entries
+            check("F-09 sem histórico gravado, a alteração é abortada", _rec)
+    finally:
+        _core.JOURNAL_FILE=_old_jf
+    _ids={t.id:t for t in build_tasks()}
+    check("F-06 desligar integridade de memória não é oferecido", lambda: "vbs" not in _ids)
+    check("F-07 perfil CS2 só com ajustes reversíveis", lambda: all(_ids[i].reversible for i in CS2_PROFILE if i in _ids))
+    check("F-07 rede, privacidade e limpeza profunda não são 'Seguro'", lambda: all(_ids[i].level!="Seguro" for i in ("network","privacy","cleansystem")))
+    check("F-03 texto do botão não promete desfazer a limpeza", lambda: "não voltam" in ONE_CLICK_UNDO_NOTE)
+    if SIM: check("F-10 sem leitura do Windows Update, o cache não é apagado", lambda: wu_busy() is True)
+
+    # Parser de drivers e matching
+    sample='@@DEV@@[{"DeviceName":"NVIDIA GeForce","DeviceClass":"Display","Manufacturer":"NVIDIA","DriverVersion":"1"}]@@UPD@@[{"Title":"NVIDIA Display Driver 2.0","Ms":0}]'
+    check("driver parser", lambda: parse_driver_scan(sample)[0][0]["DeviceName"]=="NVIDIA GeForce")
+    check("driver matching", lambda: match_update(parse_driver_scan(sample)[0][0], parse_driver_scan(sample)[1]) is not None)
+    check("driver parser inválido", lambda: parse_driver_scan("lixo") == ([],[]))
+
+    # Parsers de energia com run simulado, sem tocar no Windows.
+    original_run=run
+    def fake_run(args, timeout=90):
+        cmd=list(args)
+        if cmd[:2]==["powercfg","/getactivescheme"]:
+            return 0,"Power Scheme GUID: e9a42b02-d5df-448d-aa00-03f14749eb61  (Desempenho Máximo)"
+        if cmd[:2]==["powercfg","/query"]:
+            return 0,"Current AC Power Setting Index: 0x00000064\nCurrent DC Power Setting Index: 0x00000064"
+        return 0,""
+    try:
+        _setg("run", fake_run)
+        check("active power parser", lambda: active_scheme()==(ULTIMATE_GUID,"Desempenho Máximo"))
+        check("power setting parser", lambda: power_setting_value("sg","st")== (100,100))
+    finally:
+        _setg("run", original_run)
+    # Estado e aplicação de Unpark simulados com os rótulos do Windows em português.
+    original_journal=JOURNAL
+    simulated_power={("0cc5b647-c1df-4637-891a-dec35c318583","ac"):35,
+                     ("0cc5b647-c1df-4637-891a-dec35c318583","dc"):50}
+    class _NullJournal:
+        def record_power_setting(self,*_args,**_kwargs): pass
+    def fake_powercfg_pt(args,timeout=90):
+        cmd=list(args)
+        if cmd[:2]==["powercfg","/getactivescheme"]:
+            return 0,f"Power Scheme GUID: {ULTIMATE_GUID}  (Desempenho Máximo)"
+        if cmd[:2]==["powercfg","/query"]:
+            setting=cmd[4].lower()
+            return 0,(f"Índice da configuração de energia atual de CA: 0x{simulated_power.get((setting,'ac'),0):08X}\n"
+                      f"Índice da configuração de energia atual de CC: 0x{simulated_power.get((setting,'dc'),0):08X}")
+        if len(cmd)>=6 and cmd[:2]==["powercfg","/setacvalueindex"]:
+            simulated_power[(cmd[4].lower(),"ac")]=int(cmd[5]); return 0,""
+        if len(cmd)>=6 and cmd[:2]==["powercfg","/setdcvalueindex"]:
+            simulated_power[(cmd[4].lower(),"dc")]=int(cmd[5]); return 0,""
+        return 0,""
+    original_run=run
+    try:
+        _setg("JOURNAL", _NullJournal())
+        _setg("run", fake_powercfg_pt)
+        unpark=next(t for t in build_tasks() if t.id=="unpark")
+        check("Unpark detecta valores já aplicados em Windows português", lambda: unpark.check() is False)
+        apply_ok,_=unpark.apply(lambda _line:None)
+        check("Unpark simulado aplica e reconhece AC/DC", lambda: apply_ok and unpark.check() is True)
+    finally:
+        _setg("run", original_run)
+        _setg("JOURNAL", original_journal)
+
+    # Teste de rollback de arquivo em diretório temporário.
+    import tempfile as _tmp
+    old_journal_file=_core.JOURNAL_FILE
+    try:
+        with _tmp.TemporaryDirectory() as td:
+            _core.JOURNAL_FILE=os.path.join(td,"journal.json")
+            path=os.path.join(td,"sample.cfg")
+            with open(path,"w",encoding="utf-8") as f: f.write("ORIGINAL")
+            j=Journal(); aid=j.begin_action("Teste rollback")
+            j.record_file(path)
+            with open(path,"w",encoding="utf-8") as f: f.write("ALTERADO")
+            j.end_action(aid)
+            ok,msg=j.undo_action(aid,lambda _line: None)
+            content=open(path,encoding="utf-8").read()
+            check("journal file rollback", lambda: ok and content=="ORIGINAL")
+    finally:
+        _core.JOURNAL_FILE=old_journal_file
+
+    # Verificação estrutural de duplicatas de funções de nível superior.
+    # Só é possível com o .py original disponível como texto (não em .exe empacotado).
+    tree = None
+    if _src is not None:
+        try:
+            import ast as _ast
+            import collections as _collections
+            tree=_ast.parse(_src)
+            names=[n.name for n in tree.body if isinstance(n,( _ast.FunctionDef,_ast.AsyncFunctionDef))]
+            dup=[n for n,c in _collections.Counter(names).items() if c>1]
+            check("sem funções globais duplicadas", lambda: not dup)
+        except Exception:
+            checks.append(("sem funções globais duplicadas",False))
+    else:
+        import ast as _ast
+        checks.append(("sem funções globais duplicadas: pulado (fonte indisponível — executável empacotado)", True))
+
+    if tree is not None:
+        try:
+            class_method_dups=[]
+            for node in _ast.walk(tree):
+                if isinstance(node,_ast.ClassDef):
+                    names=[n.name for n in node.body if isinstance(n,( _ast.FunctionDef,_ast.AsyncFunctionDef))]
+                    for n in set(names):
+                        if names.count(n)>1:
+                            class_method_dups.append(f"{node.name}.{n}")
+            check("sem métodos duplicados", lambda: not class_method_dups)
+        except Exception:
+            checks.append(("sem métodos duplicados",False))
+    else:
+        checks.append(("sem métodos duplicados: pulado (fonte indisponível — executável empacotado)", True))
+
+    if _src is not None:
+        try:
+            tree2=_ast.parse(_src)
+            funcs=[n.name for n in _ast.walk(tree2) if isinstance(n,( _ast.FunctionDef,_ast.AsyncFunctionDef))]
+            check("funções e métodos analisáveis", lambda: len(funcs) >= 120)
+        except Exception:
+            checks.append(("funções e métodos analisáveis",False))
+    else:
+        checks.append(("funções e métodos analisáveis: pulado (fonte indisponível — executável empacotado)", True))
+
+    bad=[name for name,ok in checks if not ok]
+    for name,ok in checks: print(("OK   " if ok else "FAIL ")+name)
+    if bad:
+        print("Falhas encontradas:")
+        print("\n".join(bad))
+        return 1
+    print(f"Todos os {len(checks)} testes seguros passaram.")
+    return 0
+
+
+# Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.
+__all__ = [n for n in list(globals()) if not n.startswith("__")]

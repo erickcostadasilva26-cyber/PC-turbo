@@ -1,0 +1,676 @@
+# -*- coding: utf-8 -*-
+"""Base: constantes, comandos do Windows (run/ps), registro, histórico (Journal), favoritos e preferências."""
+
+import ctypes
+import hashlib
+import locale
+import json
+import math
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import uuid
+import tkinter as tk
+from tkinter import colorchooser, filedialog, messagebox
+import tkinter.font as tkfont
+import difflib
+import unicodedata
+from datetime import datetime, timezone
+
+try:
+    import winsound
+except ImportError:
+    winsound = None
+
+APP = "PC Turbo"
+VERSION = "6.1.0"
+IS_WIN = platform.system() == "Windows"
+SIM = not IS_WIN
+
+if IS_WIN:
+    import winreg
+
+def play_click_feedback():
+    """Feedback curto do Windows, sem bloquear a interface nem baixar áudio."""
+    if not IS_WIN or winsound is None:
+        return
+    def worker():
+        try:
+            winsound.PlaySound("SystemDefault", winsound.SND_ALIAS | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        except Exception:
+            pass
+    threading.Thread(target=worker, daemon=True).start()
+
+CREATE_NO_WINDOW = 0x08000000 if IS_WIN else 0
+
+# O PC Turbo não precisa de uma janela de terminal visível.
+if IS_WIN:
+    try:
+        ctypes.windll.kernel32.FreeConsole()
+    except Exception:
+        pass
+
+if IS_WIN:
+    from ctypes import wintypes
+
+# --------------------------------------------------------------------------
+# Conta de origem. Quando um usuário padrão digita a senha de OUTRO administrador no UAC,
+# o processo elevado enxerga o HKCU, o TEMP e o AppData desse administrador, não de quem está
+# usando o PC. A instância não elevada passa os dados da conta de origem; a elevada redireciona
+# HKCU para HKEY_USERS\<SID de origem> e usa as pastas da conta de origem.
+# --------------------------------------------------------------------------
+ORIGIN_KEYS = ("sid", "profile", "localappdata", "temp")
+SID_RE = re.compile(r"S-1-5-21(-\d+){4}")
+
+def current_user_sid():
+    if not IS_WIN: return ""
+    try:
+        p = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, stdin=subprocess.DEVNULL,
+                           timeout=10, creationflags=CREATE_NO_WINDOW)
+        m = re.search(r'"(S-1-5-[0-9-]+)"', p.stdout.decode("utf-8", "replace"))
+        return m.group(1) if m else ""
+    except Exception: return ""
+
+def parse_origin(argv):
+    out = {}
+    for a in argv:
+        for k in ORIGIN_KEYS:
+            pre = f"--origin-{k}="
+            if isinstance(a, str) and a.startswith(pre): out[k] = a[len(pre):]
+    return out
+
+def valid_origin(o):
+    """Os argumentos vêm da nossa própria reabertura, mas são validados como entrada externa."""
+    if not SID_RE.fullmatch(o.get("sid", "")): return False
+    paths = [o.get(k, "") for k in ("profile", "localappdata", "temp")]
+    if not all(p and os.path.isabs(p) and os.path.isdir(p) for p in paths): return False
+    prof = os.path.normcase(os.path.normpath(paths[0])).rstrip("\\/") + os.sep
+    return all(os.path.normcase(os.path.normpath(p)).startswith(prof) for p in paths[1:])
+
+def origin_args():
+    """Argumentos que a instância não elevada passa para a elevada."""
+    sid = current_user_sid()
+    if not sid: return []
+    vals = {"sid": sid, "profile": os.getenv("USERPROFILE", ""), "localappdata": os.getenv("LOCALAPPDATA", ""),
+            "temp": tempfile.gettempdir()}
+    return [f"--origin-{k}={v}" for k, v in vals.items() if v]
+
+REDIRECT_SID = ""
+ORIGIN = parse_origin(sys.argv[1:])
+if IS_WIN and ORIGIN and valid_origin(ORIGIN) and ORIGIN["sid"] != current_user_sid():
+    REDIRECT_SID = ORIGIN["sid"]
+    os.environ.update(USERPROFILE=ORIGIN["profile"], LOCALAPPDATA=ORIGIN["localappdata"], TEMP=ORIGIN["temp"], TMP=ORIGIN["temp"])
+    tempfile.tempdir = None
+
+
+class _MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", wintypes.DWORD if IS_WIN else ctypes.c_uint32),
+        ("dwMemoryLoad", wintypes.DWORD if IS_WIN else ctypes.c_uint32),
+        ("ullTotalPhys", wintypes.ULARGE_INTEGER if IS_WIN else ctypes.c_uint64),
+        ("ullAvailPhys", wintypes.ULARGE_INTEGER if IS_WIN else ctypes.c_uint64),
+        ("ullTotalPageFile", wintypes.ULARGE_INTEGER if IS_WIN else ctypes.c_uint64),
+        ("ullAvailPageFile", wintypes.ULARGE_INTEGER if IS_WIN else ctypes.c_uint64),
+        ("ullTotalVirtual", wintypes.ULARGE_INTEGER if IS_WIN else ctypes.c_uint64),
+        ("ullAvailVirtual", wintypes.ULARGE_INTEGER if IS_WIN else ctypes.c_uint64),
+        ("sullAvailExtendedVirtual", wintypes.ULARGE_INTEGER if IS_WIN else ctypes.c_uint64),
+    ]
+
+def memory_status():
+    """Retorna uso e memória física disponível sem executar processos externos."""
+    if not IS_WIN:
+        return {"load": None, "total_mb": 0, "available_mb": 0}
+    try:
+        st = _MEMORYSTATUSEX()
+        st.dwLength = ctypes.sizeof(st)
+        ok = ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+        if not ok:
+            return None
+        return {
+            "load": int(st.dwMemoryLoad),
+            "total_mb": int(st.ullTotalPhys // (1024 * 1024)),
+            "available_mb": int(st.ullAvailPhys // (1024 * 1024)),
+        }
+    except Exception:
+        return None
+
+def trim_current_process_working_set():
+    """Libera páginas do próprio PC Turbo que o Windows pode recriar quando necessário.
+
+    Não força outros processos a descartarem memória: isso pode causar recargas e
+    criar uma falsa sensação de "RAM liberada".
+    """
+    if not IS_WIN:
+        return True
+    try:
+        handle = ctypes.windll.kernel32.GetCurrentProcess()
+        psapi = ctypes.windll.psapi
+        psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
+        psapi.EmptyWorkingSet.restype = wintypes.BOOL
+        return bool(psapi.EmptyWorkingSet(handle))
+    except Exception:
+        return False
+
+def release_ram_memory():
+    """Executa uma limpeza segura da memória de trabalho do PC Turbo e mede o efeito."""
+    import gc
+    before = memory_status()
+    gc.collect()
+    trimmed = trim_current_process_working_set()
+    time.sleep(0.20)
+    after = memory_status()
+    delta = 0
+    if before and after:
+        delta = max(0, int(after["available_mb"]) - int(before["available_mb"]))
+    return {"trimmed": bool(trimmed), "before": before, "after": after, "freed_mb": delta}
+
+DATA_DIR = os.path.join(
+    os.getenv("LOCALAPPDATA") or os.getenv("PROGRAMDATA") or tempfile.gettempdir(),
+    "PC Turbo",
+)
+LOG_FILE = os.path.join(DATA_DIR, "pc_turbo.log")
+JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")
+FAVORITES_FILE = os.path.join(DATA_DIR, "favorites.json")
+SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
+GAMES_FILE = os.path.join(DATA_DIR, "games.json")
+STARTUP_ICON_CACHE = os.path.join(DATA_DIR, "startup-icons")
+
+BTN_W, BTN_H = 104, 32
+BTN_BIG_H = 40
+FILE_LOCK = threading.RLock()
+
+def ensure_dirs():
+    try: os.makedirs(DATA_DIR, exist_ok=True)
+    except Exception: pass
+
+LOG_MAX_BYTES = 2 * 1024 * 1024  # 2 MB
+
+def _rotate_log_if_needed():
+    """Evita que pc_turbo.log cresça sem limite ao longo de meses de uso."""
+    try:
+        if os.path.getsize(LOG_FILE) <= LOG_MAX_BYTES: return
+        keep = LOG_MAX_BYTES // 2
+        with open(LOG_FILE, "rb") as f:
+            f.seek(-keep, os.SEEK_END)
+            tail = f.read()
+        with open(LOG_FILE, "wb") as f:
+            f.write(b"[log truncado - historico mais antigo removido]\n" + tail)
+    except (OSError, ValueError):
+        pass
+
+def write_log(text):
+    ensure_dirs()
+    if os.path.exists(LOG_FILE): _rotate_log_if_needed()
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now():%d/%m/%Y %H:%M:%S}] {text}\n")
+    except Exception: pass
+
+def ease_out_cubic(t): return 1 - (1 - t) ** 3
+# --------------------------------------------------------------------------
+# Sistema & Registro
+# --------------------------------------------------------------------------
+def is_admin():
+    if not IS_WIN: return False
+    try: return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception: return False
+
+def self_command():
+    """Como reabrir este programa: (executável, argumentos, pasta de trabalho)."""
+    exe = sys.executable
+    if getattr(sys, "frozen", False): return exe, list(sys.argv[1:]), os.path.dirname(exe)
+    # (os argumentos --origin-* já presentes seguem junto num reinício)
+    pyw = os.path.join(os.path.dirname(exe), "pythonw.exe")   # sem janela de console
+    if os.path.basename(exe).lower() == "python.exe" and os.path.exists(pyw): exe = pyw
+    script = os.path.abspath(sys.argv[0])
+    return exe, [script] + sys.argv[1:], os.path.dirname(script)
+
+def relaunch_as_admin():
+    """Reabre o programa com elevação (UAC), com caminho absoluto, pasta de trabalho correta e sem console."""
+    if not IS_WIN: return False
+    try:
+        exe, args, workdir = self_command()
+        args = [a for a in args if not a.startswith("--origin-")] + origin_args()
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, subprocess.list2cmdline(args), workdir, 1)
+        return int(rc) > 32
+    except Exception: return False
+
+def decode_output(raw, encoding=None):
+    """Decodifica a saída de um comando. O sfc.exe escreve UTF-16LE mesmo com stdout redirecionado;
+    lido como cp1252 vira "S F C ..." com NULs. Também remove BOM (quebraria json.loads)."""
+    if not raw: return ""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"): enc = "utf-16"
+    elif len(raw) >= 4 and raw[1::2].count(0) > 0.8 * len(raw[1::2]): enc, raw = "utf-16-le", raw[:len(raw) // 2 * 2]
+    else: enc = encoding or locale.getpreferredencoding(False)
+    try: text = raw.decode(enc, errors="replace")
+    except LookupError: text = raw.decode("utf-8", errors="replace")
+    return text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+
+def run(args, timeout=90, encoding=None, env=None):
+    if SIM: return 0, "[simulação] " + " ".join(str(a) for a in args)
+    try:
+        kw = {"creationflags": CREATE_NO_WINDOW} if IS_WIN else {}
+        if env: kw["env"] = {**os.environ, **{k: str(v) for k, v in env.items()}}
+        # stdin fechado: nenhum comando filho fica esperando entrada nem herda um handle inválido (app sem console).
+        p = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, **kw)
+        return p.returncode, (decode_output(p.stdout, encoding) + "\n" + decode_output(p.stderr, encoding)).strip()
+    except subprocess.TimeoutExpired as e:
+        # Timeout não deve parecer uma falha misteriosa nem deixar o usuário sem contexto.
+        out = decode_output(e.stdout or b"", encoding)
+        err = decode_output(e.stderr or b"", encoding)
+        detail = (out + "\n" + err).strip()
+        return -2, f"Tempo limite excedido ({timeout}s)." + (f" {detail}" if detail else "")
+    except FileNotFoundError:
+        return -1, f"Comando não encontrado: {args[0] if args else '(vazio)'}"
+    except Exception as e: return -1, f"{type(e).__name__}: {e}"
+
+# Sem isso o PowerShell escreve na página de código OEM e acentos ("João", "Conexão") chegam corrompidos.
+PS_UTF8_PREFIX = "try{[Console]::OutputEncoding=[System.Text.Encoding]::UTF8}catch{};"
+
+def ps(script, timeout=90, env=None):
+    """Roda PowerShell. Valor vindo de fora (nome de arquivo, tarefa, pacote, título) vai SEMPRE em `env`
+    e é lido no script como $env:NOME. Nunca interpole esses valores no texto: o PowerShell também aceita
+    aspas tipográficas (‘ ’) como delimitador, e escapar só o apóstrofo comum deixa passar injeção."""
+    return run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                PS_UTF8_PREFIX + script], timeout, encoding="utf-8", env=env)
+
+def ps_first_line(script, fallback="Não identificado"):
+    code, out = ps(script)
+    if code != 0 or not out: return fallback
+    for line in out.splitlines():
+        line = line.strip()
+        if line: return line
+    return fallback
+
+HIVES = {}
+if IS_WIN:
+    HIVES = {"HKLM": winreg.HKEY_LOCAL_MACHINE, "HKCU": winreg.HKEY_CURRENT_USER, "HKCR": winreg.HKEY_CLASSES_ROOT, "HKU": winreg.HKEY_USERS}
+KINDS = {"sz": 1, "expand": 2, "binary": 3, "dword": 4, "multi_sz": 7, "qword": 11}
+KINDS_INV = {v:k for k,v in KINDS.items()}
+
+def reg_set_raw(path, name, reg_type, value):
+    if SIM: return True
+    hive, sub = split_path(path)
+    if hive not in HIVES: return False
+    try:
+        k = winreg.CreateKeyEx(HIVES[hive], sub, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY)
+        try: winreg.SetValueEx(k, name, 0, int(reg_type), value)
+        finally: winreg.CloseKey(k)
+        return True
+    except (OSError, TypeError, ValueError): return False
+
+def reg_get_typed(path,name):
+    if SIM: return False,None,None
+    hive,sub=split_path(path)
+    if hive not in HIVES: return False,None,None
+    try:
+        with winreg.OpenKey(HIVES[hive],sub,0,winreg.KEY_READ|winreg.KEY_WOW64_64KEY) as k:
+            value,kind=winreg.QueryValueEx(k,name)
+            return True,value,KINDS_INV.get(kind,kind)
+    except (FileNotFoundError,OSError):
+        return False,None,None
+
+def split_path(path):
+    hive, _, sub = path.partition("\\")
+    hive = hive.upper()
+    if hive == "HKCU" and REDIRECT_SID:   # HKCU da conta de quem usa o PC, não do admin que aprovou o UAC
+        return "HKU", REDIRECT_SID + ("\\" + sub if sub else "")
+    return hive, sub
+
+def reg_get(path, name):
+    if SIM: return False, None
+    hive, sub = split_path(path)
+    if hive not in HIVES: return False, None
+    try:
+        with winreg.OpenKey(HIVES[hive], sub, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            value, _ = winreg.QueryValueEx(k, name)
+            return True, value
+    except (FileNotFoundError, OSError): return False, None
+
+def reg_set(path, name, kind, value):
+    return reg_set_raw(path, name, KINDS.get(kind, KINDS["sz"]), value)
+
+def reg_del_value(path, name):
+    if SIM: return True
+    hive, sub = split_path(path)
+    if hive not in HIVES: return False
+    try:
+        with winreg.OpenKey(HIVES[hive], sub, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as k:
+            winreg.DeleteValue(k, name)
+        return True
+    except OSError: return False
+
+def reg_subkeys(path):
+    if SIM: return []
+    hive, sub = split_path(path)
+    if hive not in HIVES: return []
+    out = []
+    try:
+        with winreg.OpenKey(HIVES[hive], sub, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            i = 0
+            while True:
+                try: out.append(winreg.EnumKey(k, i)); i += 1
+                except OSError: break
+    except OSError: pass
+    return out
+
+def reg_values(path):
+    if SIM: return []
+    hive, sub = split_path(path)
+    if hive not in HIVES: return []
+    out = []
+    try:
+        with winreg.OpenKey(HIVES[hive], sub, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            i = 0
+            while True:
+                try:
+                    name, value, kind = winreg.EnumValue(k, i)
+                    out.append({"name": name, "value": value, "kind": kind})
+                    i += 1
+                except OSError: break
+    except OSError: pass
+    return out
+
+# --------------------------------------------------------------------------
+# Diário & Favoritos & Config
+# --------------------------------------------------------------------------
+def _load_json_file(path, default):
+    try:
+        with FILE_LOCK, open(path,'r',encoding='utf-8') as f: return json.load(f)
+    except (OSError,ValueError,TypeError): return default
+
+def _save_json_file(path,data):
+    ensure_dirs(); tmp=path+'.tmp'
+    try:
+        with FILE_LOCK:
+            with open(tmp,'w',encoding='utf-8') as f: json.dump(data,f,ensure_ascii=False,indent=1)
+            os.replace(tmp,path)
+        return True
+    except (OSError,TypeError,ValueError):
+        try:
+            if os.path.exists(tmp): os.remove(tmp)
+        except OSError: pass
+        return False
+
+def _json_encode_value(value):
+    if isinstance(value, bytes):
+        return {"__pc_turbo_type__":"bytes","hex":value.hex()}
+    if isinstance(value, bytearray):
+        return {"__pc_turbo_type__":"bytes","hex":bytes(value).hex()}
+    if isinstance(value, tuple):
+        return [_json_encode_value(v) for v in value]
+    if isinstance(value, list):
+        return [_json_encode_value(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k):_json_encode_value(v) for k,v in value.items()}
+    return value
+
+def _json_decode_value(value):
+    if isinstance(value, dict) and value.get("__pc_turbo_type__")=="bytes":
+        try: return bytes.fromhex(str(value.get("hex","")))
+        except ValueError: return b""
+    if isinstance(value, list): return [_json_decode_value(v) for v in value]
+    if isinstance(value, dict): return {k:_json_decode_value(v) for k,v in value.items()}
+    return value
+
+class Journal:
+    """Histórico transacional e reversível do PC Turbo."""
+    def __init__(self):
+        self.entries=[]
+        self.actions=[]
+        self.current_action=None
+        self.load()
+
+    def load(self):
+        try:
+            with FILE_LOCK, open(JOURNAL_FILE,'r',encoding='utf-8') as f:
+                data=json.load(f)
+            if isinstance(data,dict):
+                self.entries=data.get('entries',[]) if isinstance(data.get('entries',[]),list) else []
+                self.actions=data.get('actions',[]) if isinstance(data.get('actions',[]),list) else []
+            elif isinstance(data,list):
+                self.entries=data; self.actions=[]
+                if self.entries:
+                    legacy_id='legacy'
+                    first_at=next((e.get('at') for e in self.entries if isinstance(e,dict) and e.get('at')),datetime.now().isoformat(timespec='seconds'))
+                    self.actions.append({'id':legacy_id,'label':'Alterações anteriores ao PC Turbo 4.0','at':first_at,'status':'active','legacy':True})
+                    for e in self.entries:
+                        if isinstance(e,dict):
+                            e.setdefault('action_id',legacy_id)
+                            e.setdefault('action_label','Alterações anteriores ao PC Turbo 4.0')
+            changed=False
+            for action in self.actions:
+                if action.get('status')=='running':
+                    action['status']='interrupted'; changed=True
+            if changed: self.save()
+        except FileNotFoundError:
+            self.entries=[]; self.actions=[]   # primeira execução: ainda não há histórico
+        except Exception as ex:
+            # Nunca apaga silenciosamente um histórico potencialmente recuperável.
+            try:
+                if os.path.isfile(JOURNAL_FILE):
+                    bad=JOURNAL_FILE+f".corrupt.{datetime.now():%Y%m%d-%H%M%S}"
+                    shutil.copy2(JOURNAL_FILE,bad)
+            except OSError: pass
+            self.entries=[]; self.actions=[]; write_log(f"journal corrompido: {ex}")
+
+    def save(self):
+        return _save_json_file(JOURNAL_FILE, {'version':3,'entries':self.entries,'actions':self.actions})
+
+    def begin_action(self,label):
+        action_id=datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6]
+        action={'id':action_id,'label':label,'at':datetime.now().isoformat(timespec='seconds'),'status':'running','entries':0}
+        self.actions.append(action); self.current_action=action_id
+        # Falha aqui não aborta: _append aborta antes da primeira alteração, dentro do try de quem aplica.
+        if not self.save(): write_log(f"atenção: histórico não gravado ao iniciar '{label}'")
+        return action_id
+
+    def update_action(self,action_id,**changes):
+        for action in self.actions:
+            if action.get('id')==action_id:
+                action.update(changes); self.save(); return True
+        return False
+
+    def end_action(self,action_id,status='completed',summary=''):
+        ok=self.update_action(action_id,status=status,summary=summary)
+        if self.current_action==action_id: self.current_action=None
+        return ok
+
+    def _has(self,kind,key,action_id=None):
+        aid=action_id or self.current_action
+        return any(e.get('kind')==kind and e.get('key')==key and e.get('action_id')==aid and not e.get('restored_at') for e in self.entries)
+
+    def _append(self,entry):
+        entry['action_id']=self.current_action
+        entry['action_label']=next((a.get('label') for a in reversed(self.actions) if a.get('id')==self.current_action),'Alteração manual')
+        self.entries.append(entry)
+        for action in reversed(self.actions):
+            if action.get('id')==self.current_action:
+                action['entries']=int(action.get('entries',0))+1; break
+        if not self.save():
+            # O registro do valor antigo é gravado ANTES da alteração. Sem ele não dá para desfazer, então não altera.
+            self.entries.pop()
+            for action in reversed(self.actions):
+                if action.get('id')==self.current_action: action['entries']=max(0,int(action.get('entries',1))-1); break
+            raise RuntimeError("não foi possível gravar o histórico de desfazer (disco cheio ou sem permissão); nada foi alterado")
+
+    def record_reg(self,path,name,kind,new_value):
+        key=f'{path}|{name}'
+        if not self._has('reg',key):
+            existed,old,old_kind=reg_get_typed(path,name)
+            self._append({'kind':'reg','key':key,'path':path,'name':name,'type':kind,'old_kind':old_kind or kind,'existed':existed,'old':_json_encode_value(old),'new':_json_encode_value(new_value),'at':datetime.now().isoformat(timespec='seconds')})
+
+    def record_service(self,service,old_start):
+        key=service.lower()
+        if not self._has('service',key): self._append({'kind':'service','key':key,'service':service,'old':old_start,'at':datetime.now().isoformat(timespec='seconds')})
+
+    def record_power(self,old_guid,settings=None):
+        if not self._has('power','scheme'):
+            self._append({'kind':'power','key':'scheme','old':old_guid,'settings':settings or [],'at':datetime.now().isoformat(timespec='seconds')})
+
+    def record_power_setting(self,subgroup,setting,old_ac=None,old_dc=None,scheme_guid=None):
+        key=f'power-setting|{scheme_guid or "CURRENT"}|{subgroup}|{setting}'
+        if not self._has('power_setting',key):
+            self._append({'kind':'power_setting','key':key,'scheme_guid':scheme_guid,'subgroup':subgroup,'setting':setting,'old_ac':old_ac,'old_dc':old_dc,'at':datetime.now().isoformat(timespec='seconds')})
+
+    def record_file(self,path):
+        key=f'file|{os.path.abspath(path).lower()}'
+        if self._has('file',key):
+            return next((e for e in reversed(self.entries) if e.get('kind')=='file' and e.get('key')==key and not e.get('restored_at')), None)
+        existed=os.path.isfile(path); backup=''
+        if existed:
+            backup=f'{path}.pcturbo.{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.bak'
+            try: shutil.copy2(path,backup)
+            except OSError as ex: raise RuntimeError(f'não foi possível criar backup de {path}: {ex}')
+        entry={'kind':'file','key':key,'path':path,'backup':backup,'existed':existed,'at':datetime.now().isoformat(timespec='seconds')}
+        self._append(entry); return entry
+
+    def action_entries(self,action_id):
+        return [e for e in self.entries if e.get('action_id')==action_id and not e.get('restored_at')]
+
+    def get_actions(self): return list(reversed(self.actions))
+
+    def _restore_entry(self,e,log):
+        kind=e.get('kind'); ok=True
+        if kind=='reg':
+            if e.get('existed'):
+                old_kind=e.get('old_kind',e.get('type','sz'))
+                reg_type=KINDS.get(old_kind,old_kind if isinstance(old_kind,int) else KINDS.get(e.get('type','sz'),KINDS['sz']))
+                ok=reg_set_raw(e['path'],e['name'],reg_type,_json_decode_value(e.get('old')))
+            else:
+                ok=reg_del_value(e['path'],e['name'])
+                if not ok and not reg_get(e['path'],e['name'])[0]: ok=True
+            log(f"{'restaurado  ' if ok else 'falhou      '}{e.get('path')}\\{e.get('name')}")
+            return ok
+        if kind=='service':
+            from .system import svc_set_start   # import tardio: system importa core
+            ok=svc_set_start(e['service'],int(e['old']))
+            log(f"{'restaurado  ' if ok else 'falhou      '}serviço {e.get('service')}"); return ok
+        if kind=='power':
+            old=e.get('old'); ok=True
+            if old: ok=run(['powercfg','/setactive',old])[0]==0
+            for item in e.get('settings',[]) or []:
+                subgroup=item.get('subgroup'); setting=item.get('setting')
+                if subgroup and setting:
+                    if item.get('old_ac') is not None: ok=(run(['powercfg','/setacvalueindex',old or 'SCHEME_CURRENT',subgroup,setting,str(item['old_ac'])])[0]==0) and ok
+                    if item.get('old_dc') is not None: ok=(run(['powercfg','/setdcvalueindex',old or 'SCHEME_CURRENT',subgroup,setting,str(item['old_dc'])])[0]==0) and ok
+            if old: run(['powercfg','/setactive',old])
+            log(f"{'restaurado  ' if ok else 'falhou      '}plano de energia"); return ok
+        if kind=='power_setting':
+            scheme=e.get('scheme_guid') or 'SCHEME_CURRENT'; subgroup=e.get('subgroup'); setting=e.get('setting'); ok=True
+            if subgroup and setting:
+                if e.get('old_ac') is not None: ok=(run(['powercfg','/setacvalueindex',scheme,subgroup,setting,str(e['old_ac'])])[0]==0) and ok
+                if e.get('old_dc') is not None: ok=(run(['powercfg','/setdcvalueindex',scheme,subgroup,setting,str(e['old_dc'])])[0]==0) and ok
+            log(f"{'restaurado  ' if ok else 'falhou      '}energia {e.get('key')}"); return ok
+        if kind=='file':
+            path=e.get('path'); backup=e.get('backup')
+            try:
+                if e.get('existed'):
+                    if not backup or not os.path.isfile(backup): return False
+                    shutil.copy2(backup,path)
+                elif path and os.path.exists(path): os.remove(path)
+            except OSError: ok=False
+            log(f"{'restaurado  ' if ok else 'falhou      '}arquivo {path}"); return ok
+        return True
+
+    def undo_action(self,action_id,log):
+        action=next((a for a in self.actions if a.get('id')==action_id),None)
+        if not action: return False,'A execução não foi encontrada.'
+        if action.get('status')=='restored': return False,'Esta execução já foi restaurada.'
+        entries=self.action_entries(action_id)
+        if not entries:
+            action['status']='restored'; self.save(); return True,'A execução não possuía alterações reversíveis.'
+        restored=failed=0
+        action_index=next((i for i,a in enumerate(self.actions) if a.get('id')==action_id),len(self.actions))
+        later_active_ids={a.get('id') for a in self.actions[action_index+1:] if a.get('status') not in ('restored',)}
+        for e in reversed(entries):
+            if later_active_ids and any(le.get('action_id') in later_active_ids and le.get('kind')==e.get('kind') and le.get('key')==e.get('key') and not le.get('restored_at') for le in self.entries):
+                failed+=1; log(f"bloqueado   {e.get('key')}: existe uma alteração posterior ainda ativa"); continue
+            try:
+                ok=self._restore_entry(e,log)
+                if ok:
+                    e['restored_at']=datetime.now().isoformat(timespec='seconds'); restored+=1; self.save()
+                else: failed+=1
+            except Exception as ex:
+                failed+=1; log(f"falhou      {e.get('key')}: {ex}")
+        action['status']='restored' if failed==0 else 'partially_restored'; action['restored_at']=datetime.now().isoformat(timespec='seconds'); self.save()
+        if failed: return False,f'{restored} alterações restauradas; {failed} falharam.'
+        return True,f'{restored} alterações desta execução foram restauradas.'
+
+    def undo_all(self,log):
+        actions=[a for a in self.actions if a.get('status') not in ('restored',)]
+        if not actions: return True,'Não há alterações reversíveis pendentes.'
+        restored=failed=0
+        for action in reversed(actions):
+            ok,msg=self.undo_action(action.get('id'),log)
+            if ok: restored+=1
+            else: failed+=1; log(msg)
+        return (False,f'{restored} execuções restauradas; {failed} apresentaram falhas.') if failed else (True,f'{restored} execuções restauradas. O histórico foi preservado.')
+
+    def clear(self):
+        self.entries=[]; self.actions=[]; self.current_action=None; self.save()
+
+JOURNAL = Journal()
+
+class Favorites:
+    def __init__(self):
+        self.ids=set(); self.load()
+    def load(self):
+        data=_load_json_file(FAVORITES_FILE,[])
+        self.ids=set(x for x in data if isinstance(x,str)) if isinstance(data,list) else set()
+    def save(self):
+        return _save_json_file(FAVORITES_FILE,sorted(self.ids))
+    def toggle(self,tid):
+        before=set(self.ids)
+        if tid in self.ids: self.ids.discard(tid)
+        else: self.ids.add(tid)
+        ok=self.save()
+        if not ok: self.ids=before
+        return ok
+    def __contains__(self,tid): return tid in self.ids
+
+FAVORITES = Favorites()
+
+def load_settings():
+    data=_load_json_file(SETTINGS_FILE,{})
+    return data if isinstance(data,dict) else {}
+
+def save_settings(**kv):
+    data=load_settings(); data.update(kv); ok=_save_json_file(SETTINGS_FILE,data)
+    if ok: SETTINGS.clear(); SETTINGS.update(data)   # no lugar: os outros módulos usam o mesmo dict
+    return ok
+
+SETTINGS=load_settings()
+
+# --------------------------------------------------------------------------
+# Recursos e instância única
+# --------------------------------------------------------------------------
+def resource_path(name):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # raiz do projeto, acima de pcturbo/
+    return os.path.join(base, name)
+
+
+_SINGLE_INSTANCE_HANDLE = None
+
+def acquire_single_instance():
+    """True se esta é a única instância. Duas instâncias gravariam o histórico (journal.json) ao mesmo tempo."""
+    global _SINGLE_INSTANCE_HANDLE
+    if not IS_WIN: return True
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        h = k32.CreateMutexW(None, False, "Local\\PCTurbo_SingleInstance")
+        if not h: return True
+        _SINGLE_INSTANCE_HANDLE = h   # mantém o mutex vivo até o processo terminar
+        return ctypes.get_last_error() != 183   # ERROR_ALREADY_EXISTS
+    except Exception: return True
+
+# Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.
+__all__ = [n for n in list(globals()) if not n.startswith("__")]

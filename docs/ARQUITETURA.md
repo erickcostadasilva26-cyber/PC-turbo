@@ -1,0 +1,55 @@
+# Arquitetura do PC Turbo
+
+Para quem vai mexer no código. O que mudou em cada versão está no `CHANGELOG.md`.
+
+## Como rodar
+
+- **Abrir:** `Abrir PC Turbo.bat` (ou `py -3 PC_Turbo_v6.py`). O programa pede administrador ao abrir.
+- **Testar:** `py -3 PC_Turbo_v6.py --self-test`. Os testes não mudam nada no Windows. O `Gerar EXE v6.bat` roda os testes antes e não gera o .exe se algum falhar.
+- **Gerar o .exe:** `Gerar EXE v6.bat` (PyInstaller, a partir do `PC_Turbo_v6.spec`). Sai em `dist_v6\PC_Turbo_6.exe`.
+
+## Onde fica cada coisa
+
+`PC_Turbo_v6.py` é só o ponto de entrada. O código fica em `pcturbo/`, um módulo por assunto, nesta ordem (cada um importa os anteriores):
+
+| Módulo | O que tem |
+|---|---|
+| `core.py` | Constantes (nome, versão, pastas), `run`/`ps` para comandos do Windows, registro, histórico reversível (`Journal`), favoritos, preferências (`SETTINGS`), instância única |
+| `system.py` | Personalização (`CUSTOM`), jogos, serviços, energia, limpeza (`purge_dir`), CS2 |
+| `tasks.py` | Grupos do menu (`GROUPS`), o catálogo de ajustes (`build_tasks`, classe `Task`), o botão Acelerar, a nota de velocidade |
+| `diagnostics.py` | Saúde dos discos, programas desatualizados (winget) e Reparar o Windows (DISM/SFC) |
+| `inventory.py` | Inicialização (StartupApproved), drivers e a busca (Ctrl+K) |
+| `theme.py` | Paleta `C`, tema escuro (sem claro) e alto contraste, tamanho do texto, cor de destaque |
+| `widgets.py` | Componentes: `Card`, `PillButton`, `CheckBadge`, `draw_line_icon`, `NavItem`, `Scrollable` |
+| `tools.py` | Monitor de CPU/RAM e catálogo da limpeza detalhada |
+| `maintenance.py` | Dispositivos com problema, Microsoft Defender, Windows Update, análise do espaço, arquivos duplicados (Lixeira) |
+| `report.py` | Relatório do PC (HTML), pacote de suporte (zip), backup antes de formatar |
+| `updates.py` | winget (buscar, listar, instalar, desinstalar), instalação no PC (`--install` pela tela, `--uninstall` pelo Windows) e atualização automática |
+| `pages_extra.py` | Telas Diagnóstico e Programas, seções novas da Limpeza e "PC Turbo neste PC" (classe `MaintenancePages`, que a `App` herda) |
+| `app.py` | A janela (classe `App`): cada tela é um método `page_*`; as ações rodam em thread e voltam pela `self.ui()` |
+| `selftest.py` | Os testes do `--self-test` |
+| `main.py` | `main()`: administrador, instância única, avisos de erro |
+
+## Regras que evitam problemas
+
+- **Comandos do Windows:** sempre por `run()` ou `ps()`. Valor que vem de fora (nome de arquivo, tarefa, pacote) vai em `env=` e é lido no script como `$env:NOME`; nunca dentro do texto do comando.
+- **Mudanças no sistema:** passam pelo `JOURNAL` para poder desfazer em Restauração.
+- **Preferências:** `save_settings(chave=valor)`. `SETTINGS` e `CUSTOM` são atualizados no lugar, porque todos os módulos usam o mesmo dicionário.
+- **Cores:** o desenho é feito no tema escuro (`C` em `theme.py`). Não existe tema claro (decisão de design). Só o alto contraste do Windows é traduzido na hora de pintar (`install_theme_layer`). Use as cores de `C`.
+- **Ícones:** de traço, em `draw_line_icon` (`widgets.py`). Para um ícone novo, acrescente um `elif key == "nome"` no mesmo estilo.
+- **Teste novo:** acrescente um `check("o que confere", lambda: ...)` em `selftest.py`. Se o teste precisa trocar uma função (por exemplo `run`), use `_setg("run", falsa)` e volte com `_setg("run", original)`.
+
+## Instalação e atualização automática
+
+- **Instalador:** o `Gerar EXE v6.bat` gera `dist_v6\PC_Turbo_Setup_<versão>.exe` a partir de `installer\PC_Turbo_v6.iss` (Inno Setup). Ele instala na mesma pasta descrita abaixo e registra em Configurações > Aplicativos (`PCTurbo_is1`).
+- **Instalar pelo programa:** o `PC_Turbo_6.exe` aberto de fora da pasta instalada oferece instalar (uma vez). Vai para `%LOCALAPPDATA%\Programs\PC Turbo`, cria o atalho no Menu Iniciar e registra em Configurações > Aplicativos (`HKCU\...\Uninstall\PCTurbo`). Não pede administrador.
+- **Desinstalar:** Configurações > Aplicativos chama `PC_Turbo_6.exe --uninstall`.
+- **Atualizar sozinho:** ligue preenchendo `UPDATE_MANIFEST_URL` em `updates.py` (ou `"update_url"` no `personalizacao.json`) com o endereço https de um JSON:
+  ```json
+  {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<SHA-256 do .exe>", "notes": "O que mudou"}
+  ```
+  O SHA-256 sai com `Get-FileHash .\PC_Turbo_6.exe -Algorithm SHA256` no PowerShell. O programa só aceita https, confere o SHA-256 antes de trocar e volta o .exe antigo se a troca falhar.
+
+## Dados do programa
+
+Ficam em `%LOCALAPPDATA%\PC Turbo`: `settings.json` (preferências e histórico de limpeza), `journal.json` (mudanças para desfazer), `personalizacao.json`, `favorites.json`, `pc_turbo.log`.

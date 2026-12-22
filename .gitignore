@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# Builds (gerados pelo "Gerar EXE v6.bat")
+build_v6/
+dist_v6/
+build/
+dist/
+
+# Executáveis (vão para Releases, não para o código) e instaladores baixados
+*.exe
+
+# Logs e saídas locais
+*.log
+abrir_log.txt
+gerar_exe_log.txt
+
+# Arquivos de trabalho locais (prints, testes de tela, versões antigas)
+Claude outputs/
+_antigo/
