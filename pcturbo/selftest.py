@@ -68,7 +68,24 @@ def self_test():
           and theme_color(C["text"], "contrast", {"window": "#000000", "text": "#FFFFFF", "highlight": "#00FFFF", "gray": "#888888"}) == "#FFFFFF")
     check("texto do Windows: escala limitada a 150%", lambda: (os.environ.__setitem__("PCTURBO_TEXT_SCALE", "200"), detect_text_scale())[1] == 1.5
           and (os.environ.__setitem__("PCTURBO_TEXT_SCALE", "abc"), detect_text_scale())[1] == 1.0 and (os.environ.pop("PCTURBO_TEXT_SCALE"), True)[1])
-    check("visual: um destaque só", lambda: C["primary"] == C["ember"] and App.BTN_STYLES["info"][0] == C["raised"])
+    def _two_buttons():
+        class _P:
+            def __init__(self): self.kids = []
+            def winfo_children(self): return self.kids
+        class _B:
+            def __init__(self, *a, **k): pass
+            def set_enabled(self, v): pass
+        import types
+        par, fake = _P(), types.SimpleNamespace(BTN_STYLES=App.BTN_STYLES, font="x")
+        g = App.btn.__globals__; old = (g["PillButton"], g["PulseButton"], g["_bg_of"])
+        g["PillButton"] = g["PulseButton"] = _B; g["_bg_of"] = lambda p: "#000"
+        try:
+            b1 = App.btn(fake, par, "Verificar", "info", None); par.kids.append(b1)
+            b2 = App.btn(fake, par, "Abrir", "info", None)
+        finally: g["PillButton"], g["PulseButton"], g["_bg_of"] = old
+        return b1._kind, b2._kind
+    check("visual: dois secundários na mesma linha não ficam iguais", lambda: _two_buttons() == ("info", "tertiary"))
+    check("visual: um destaque só (botão secundário com borda vermelha)", lambda: C["primary"] == C["ember"] and App.BTN_STYLES["info"][2:] == (C["ember"], C["ember"]))
     # Programas desatualizados (winget)
     _wg_pt = ("Nome          ID            Versão   Disponível Origem\r\n"
               "-----------------------------------------------------------\r\n"
@@ -322,6 +339,28 @@ def self_test():
     def _nvd(**kw): n = parse_nvme_log(bytes(_nv)); n.update(kw); return disk_verdict(_d(nvme=n))[0]
     check("discos NVMe: aviso crítico, reserva e erros", lambda: _nvd() == "ok" and _nvd(critical=4) == "err" and _nvd(spare=5) == "err"
           and _nvd(critical=2) == "warn" and _nvd(media_errors=3) == "warn")
+    _rows1 = [{"id": 10, "name": "chrome", "path": "C:\\c.exe", "desc": "Google Chrome", "cpu": 10, "mem": 300 * 2**20},
+              {"id": 11, "name": "chrome", "cpu": 5, "mem": 200 * 2**20}, {"id": 20, "name": "svchost", "cpu": 1, "mem": 50 * 2**20},
+              {"id": 30, "name": "Novo", "cpu": None, "mem": 10}]
+    _g0, _p0 = group_processes(_rows1, {}, 0, 4, own_pid=30)
+    _rows2 = [dict(r, cpu=(r["cpu"] + 2 if r["cpu"] is not None else None)) for r in _rows1]
+    _g1, _ = group_processes(_rows2, _p0, 1.0, 4, own_pid=30)
+    _ch = next(g for g in _g1 if g["name"] == "chrome")
+    check("programas pesados: junta por nome e mede CPU entre leituras", lambda: all(g["cpu"] is None for g in _g0) and _ch["pids"] == [10, 11]
+          and abs(_ch["cpu"] - 100.0) < 1e-6 and _ch["label"] == "Google Chrome" and _ch["mem"] == 500 * 2**20)
+    check("programas pesados: Windows e o próprio PC Turbo sem botão Fechar", lambda: next(g for g in _g1 if g["name"] == "svchost")["protected"]
+          and next(g for g in _g1 if g["name"] == "Novo")["protected"] and not _ch["protected"])
+    check("programas pesados: ordem e memória", lambda: top_processes(_g1)[0][0]["name"] == "chrome" and len(top_processes(_g1)[1]) == 3
+          and fmt_mem(500 * 2**20) == "500 MB" and fmt_mem(3 * 2**30) == "3.0 GB")
+    _cl = "# Novidades\n\n## 6.2.0 — x\n\n**Novidades**\n- c\n\n## 6.1.9 — x\n- b\n\n## 6.1.8 — x\n- a\n"
+    check("novidades: só as versões novas, da mais nova para a mais velha", lambda: changelog_since(_cl, "6.1.8", "6.2.0") == [("6.2.0", ["**Novidades**", "- c"]), ("6.1.9", ["- b"])]
+          and changelog_since(_cl, "6.2.0", "6.2.0") == [] and changelog_since(_cl, "6.1.9", "6.1.9") == [])
+    _okdef = {"ok": True, "enabled": True, "realtime": True, "sig_age": 1, "mode": "Normal"}
+    check("avisos: PC em ordem não avisa nada", lambda: health_alerts([_d()], [("C:\\", 200, 1000)], _okdef) == [])
+    check("avisos: disco, espaço e Defender acendem a tela certa", lambda: [p for p, _ in health_alerts([_d(predict=True)], [("D:\\", 50, 1000)], dict(_okdef, realtime=False))]
+          == ["sistema", "limpeza", "diagnostico"] and "pouco espaço em D: (5% livre)" in health_alerts([], [("D:\\", 50, 1000)], None)[0][1])
+    check("avisos: leitura que falhou não vira aviso", lambda: health_alerts(None, [], {"ok": False}) == [] and health_alerts([_d(health="")], [("C:\\", 1, 0)], None) == []
+          and [p for p, _ in health_alerts([], [], dict(_okdef, sig_age=9))] == ["diagnostico"])
     check("discos: detalhes com e sem administrador", lambda: disk_details(_d(), False) == "41 °C · desgaste 3% · 12.430 h ligado"
           and "administrador" in disk_details(parse_disk_health(_many)[1], False) and "não informa" in disk_details(parse_disk_health(_many)[1], True))
     check("discos: PowerShell sem valor interpolado", lambda: "$env:" not in DISK_HEALTH_PS and "ConvertTo-Json -InputObject @(" in DISK_HEALTH_PS)

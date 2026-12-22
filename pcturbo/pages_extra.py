@@ -23,6 +23,41 @@ def open_in_explorer(path, select=False):
     except OSError: pass
 
 
+def changelog_since(text, last, current):
+    """Seções do CHANGELOG mais novas que `last` e até `current`, da mais nova para a mais velha: [(versão, linhas)]."""
+    out, cur = [], None
+    for line in str(text or "").splitlines():
+        m = re.match(r"##\s+(\d+(?:\.\d+)+)", line)
+        if m:
+            v = m.group(1)
+            cur = [] if version_tuple(last) < version_tuple(v) <= version_tuple(current) else None
+            if cur is not None: out.append((v, cur))
+        elif cur is not None and line.strip(): cur.append(line.rstrip())
+    return out
+
+
+def health_alerts(disks, space, defender):
+    """Avisos da abertura: [(tela do menu, texto curto)]. space: [(letra, livre, total) em bytes].
+    Só acusa o que é certo: leitura que falhou não vira aviso."""
+    out = []
+    for d in disks or ():
+        kind, label, _ = disk_verdict(d)
+        if kind in ("warn", "err"): out.append(("sistema", f"disco {d['name']}: {label.lower()}"))
+    for root, free, total in space or ():
+        if total and free / total < 0.10: out.append(("limpeza", f"pouco espaço em {root.rstrip(chr(92))} ({free / total:.0%} livre)"))
+    if defender and defender.get("ok"):
+        kind, label, _ = defender_verdict(defender)
+        if kind in ("warn", "err"): out.append(("diagnostico", label[:1].lower() + label[1:]))
+    return out
+
+def read_space():
+    out = []
+    for root in fixed_drives():
+        try: u = shutil.disk_usage(root); out.append((root, u.free, u.total))
+        except OSError: pass
+    return out
+
+
 class MaintenancePages:
     # ------------------------------------------------------------ apoio
     def _flag(self, name): return getattr(self, "_xflags", {}).get(name, False)
@@ -172,7 +207,7 @@ class MaintenancePages:
                                      "Drivers e peças que o Windows marcou com erro no Gerenciador de Dispositivos. Só lê.", pady=(16, 8))
         busy = self._flag("devices"); res = getattr(self, "devices_result", None)
         self.btn(actions, "Lendo…" if busy else "Verificar de novo", "info", self.check_devices, big=True, disabled=busy).pack(side="left", padx=(0, 12))
-        self.btn(actions, "Gerenciador de Dispositivos", "ghost", lambda: open_in_explorer("devmgmt.msc"), big=True).pack(side="left")
+        self.btn(actions, "Gerenciador de Dispositivos", "info", lambda: open_in_explorer("devmgmt.msc"), big=True).pack(side="left")
         if busy or res is None: return
         if not res["ok"]: self._note(box, "O Windows não respondeu. Tente de novo.", C["warn"]); return
         if not res["items"]: self._note(box, "Nenhum dispositivo com erro.", C["ok"], bold=True); return
@@ -231,7 +266,7 @@ class MaintenancePages:
         items = res["items"] if res and res.get("ok") and not busy else []
         sel = self.__dict__.setdefault("_wu_sel", set()); sel &= {it["title"] for it in items}
         if items:
-            self.btn(actions, "Instalando…" if installing else f"Instalar selecionadas ({len(sel)})", "ghost",
+            self.btn(actions, "Instalando…" if installing else f"Instalar selecionadas ({len(sel)})", "go" if sel else "ghost",
                      lambda: self.install_wu([it for it in items if it["title"] in self._wu_sel]), big=True, disabled=installing or not sel).pack(side="left", padx=(0, 12))
             self.btn(actions, "Instalar todas", "apply", lambda: self.install_wu(list(items)), big=True, disabled=installing).pack(side="left", padx=(0, 12))
         self.btn(actions, "Procurando…" if busy else ("Procurar de novo" if res is not None else "Procurar atualizações"), "info", self.check_wu, big=True,
@@ -711,8 +746,154 @@ class MaintenancePages:
         else:
             self._rerender("restauracao")
 
+    # ------------------------------------------------------------ programas pesados agora (Painel)
+    def _build_top_processes(self, parent):
+        wrap = tk.Frame(parent, bg=C["bg"]); wrap.pack(fill="x", padx=34, pady=(4, 4))
+        card = Card(wrap, bg=C["surface"], hover_border=C["ember"], pad=14, outer_bg=C["bg"]); card.pack(fill="x")
+        box = card.content
+        tk.Label(box, text="Programas pesados agora", bg=C["surface"], fg=C["text"], font=(self.font, 10, "bold")).pack(anchor="w")
+        tk.Label(box, text="Atualiza a cada 3 segundos. Fechar encerra o programa na hora: o que não foi salvo nele se perde.",
+                 bg=C["surface"], fg=C["faint"], font=(self.font, 9)).pack(anchor="w", pady=(2, 8))
+        cols = tk.Frame(box, bg=C["surface"]); cols.pack(fill="x")
+        tp = {"cpu": [], "mem": []}
+        for kind, title in (("cpu", "Mais processador"), ("mem", "Mais memória")):
+            col = tk.Frame(cols, bg=C["surface"]); col.pack(side="left", fill="both", expand=True, padx=(0, 12 if kind == "cpu" else 0))
+            tk.Label(col, text=title, bg=C["surface"], fg=C["dim"], font=(self.font, 9, "bold")).pack(anchor="w", pady=(0, 4))
+            for i in range(5):
+                row = tk.Frame(col, bg=C["raised"]); row.pack(fill="x", pady=2)
+                icon = tk.Canvas(row, width=22, height=22, bg=C["raised"], highlightthickness=0); icon.pack(side="left", padx=(10, 8), pady=5)
+                name = tk.Label(row, text="Medindo…" if i == 0 else "", bg=C["raised"], fg=C["text"], font=(self.font, 9), anchor="w")
+                name.pack(side="left", fill="x", expand=True)
+                r = {"icon": icon, "name": name, "g": None}
+                r["btn"] = self.btn(row, "Fechar", "danger_ghost", lambda r=r: self._close_proc(r["g"]), height=24, padx=10, disabled=True)
+                r["val"] = tk.Label(row, text="", bg=C["raised"], fg=C["ember"] if kind == "cpu" else C["ok"], font=(self.font, 9, "bold"), width=8, anchor="e")
+                r["val"].pack(side="right")
+                tp[kind].append(r)
+        self._topproc = tp
+        self._start_top_processes()
+
+    def _start_top_processes(self):
+        t = getattr(self, "_topproc_thread", None)
+        if t and t.is_alive(): return
+        if not hasattr(self, "_proc_icons"): self._proc_icons, self._proc_photos = {}, {}
+        def loop():
+            prev, t_prev, ncpu, me = {}, None, os.cpu_count() or 1, os.getpid()
+            while True:
+                if getattr(self, "current_page", "") != "painel" or not getattr(self, "_topproc", None):
+                    prev, t_prev = {}, None; time.sleep(1); continue
+                rows = read_processes(); now = time.monotonic()
+                if rows is not None:
+                    groups, prev = group_processes(rows, prev, (now - t_prev) if t_prev else 0, ncpu, me); t_prev = now
+                    by_cpu, by_mem = top_processes(groups)
+                    for g in by_cpu + by_mem:   # ícone do .exe, extraído uma vez por programa
+                        if g["path"] and g["path"] not in self._proc_icons: self._proc_icons[g["path"]] = icon_png_for_file(g["path"])
+                    self.ui(self._render_top_processes, by_cpu, by_mem)
+                time.sleep(3)
+        self._topproc_thread = threading.Thread(target=loop, daemon=True); self._topproc_thread.start()
+
+    def _proc_photo(self, g):
+        png = self._proc_icons.get(g["path"]) if g["path"] else ""
+        if not png: return None
+        if png not in self._proc_photos:
+            try:
+                raw = tk.PhotoImage(file=png); f = max(1, raw.width() // 20)
+                self._proc_photos[png] = raw.subsample(f, f) if f > 1 else raw
+            except tk.TclError: self._proc_photos[png] = None
+        return self._proc_photos[png]
+
+    def _render_top_processes(self, by_cpu, by_mem):
+        tp = getattr(self, "_topproc", None)
+        if not tp or not tp["cpu"][0]["name"].winfo_exists(): return
+        for kind, items in (("cpu", by_cpu), ("mem", by_mem)):
+            for i, r in enumerate(tp[kind]):
+                g = items[i] if i < len(items) else None; r["g"] = g; c = r["icon"]; c.delete("all")
+                if not g:
+                    r["name"].configure(text="Medindo…" if i == 0 and kind == "cpu" else ""); r["val"].configure(text=""); r["btn"].pack_forget(); continue
+                if not r["btn"].winfo_ismapped(): r["btn"].pack(side="right", padx=(6, 8), before=r["val"])   # linha vazia não mostra botão
+                r["name"].configure(text=g["label"] + (f"  ({len(g['pids'])})" if len(g["pids"]) > 1 else ""))
+                r["val"].configure(text=f"{g['cpu']:.1f}%" if kind == "cpu" else fmt_mem(g["mem"]))
+                r["btn"].set_enabled(not g["protected"])
+                img = self._proc_photo(g)
+                if img: c.create_image(11, 11, image=img)
+                else:
+                    c.create_polygon(_round_pts(1, 1, 21, 21, 6), smooth=True, fill=C["border"], outline="")
+                    c.create_text(11, 11, text=g["label"][:1].upper(), fill=C["dim"], font=(self.font, 9, "bold"))
+
+    def _close_proc(self, g):
+        if not g or g["protected"]: return
+        n = len(g["pids"])
+        if not messagebox.askyesno(APP, f"Fechar {g['label']}{f' ({n} processos)' if n > 1 else ''}?\n\nO programa é encerrado na hora: o que não foi salvo nele se perde.", parent=self.root): return
+        def work():
+            code, out = kill_processes(g["pids"])
+            self.console(f"fechar {g['name']} ({n}): código {code} {str(out or '').strip()[:200]}")
+            self.toast(f"{g['label']} foi fechado." if code == 0 else f"Não deu para fechar tudo de {g['label']}. Veja o Registro.", "ok" if code == 0 else "warn")
+        threading.Thread(target=work, daemon=True).start()
+
+    # ------------------------------------------------------------ novidades da versão
+    def _show_whats_new(self):
+        """Depois de atualizar, mostra o que mudou (do CHANGELOG que vai dentro do .exe). Instalação nova não mostra nada."""
+        last = SETTINGS.get("last_seen_version")
+        if last != VERSION: save_settings(last_seen_version=VERSION)
+        if not last:   # versões até a 6.1.8 não gravavam: só sabemos que atualizou pelo --after-update
+            if "--after-update" not in sys.argv: return
+            last = "0"
+        if version_tuple(last) >= version_tuple(VERSION): return
+        try:
+            with open(resource_path("CHANGELOG.md"), encoding="utf-8") as fh: text = fh.read()
+        except OSError: return
+        sections = changelog_since(text, last, VERSION)
+        if last == "0": sections = sections[:1]
+        if sections: self._whats_new_dialog(sections)
+
+    def _whats_new_dialog(self, sections):
+        w = tk.Toplevel(self.root); w.title("Novidades do PC Turbo"); w.configure(bg=C["bg"]); w.transient(self.root)
+        self._fit_dialog(w, 640, 560, 520, 400); self._title_bar_theme(w)
+        tk.Label(w, text=f"O que há de novo na versão {VERSION}", bg=C["bg"], fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w", padx=26, pady=(22, 4))
+        tk.Label(w, text="O PC Turbo foi atualizado. Veja o que mudou:", bg=C["bg"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w", padx=26, pady=(0, 10))
+        scroll = Scrollable(w, C["bg"]); scroll.pack(fill="both", expand=True, padx=(16, 0)); body = scroll.body
+        clean = lambda s: s.replace("**", "").replace("`", "")
+        for ver, lines in sections:
+            keep, out = True, []
+            for ln in lines:   # "Projeto" é assunto de quem desenvolve (GitHub, testes): não aparece para quem usa
+                st = ln.strip()
+                if st.startswith("**") and st.endswith("**"): keep = clean(st).lower() != "projeto"
+                if keep: out.append(ln)
+            lines = out
+            if len(sections) > 1: tk.Label(body, text=f"Versão {ver}", bg=C["bg"], fg=C["ember"], font=(self.font, 12, "bold")).pack(anchor="w", padx=10, pady=(10, 2))
+            for line in lines:
+                s = line.strip()
+                if s.startswith("**") and s.endswith("**"):
+                    tk.Label(body, text=clean(s), bg=C["bg"], fg=C["text"], font=(self.font, 10, "bold")).pack(anchor="w", padx=10, pady=(10, 2))
+                else:
+                    row = tk.Frame(body, bg=C["bg"]); row.pack(fill="x", padx=10, pady=2)
+                    tk.Label(row, text="•", bg=C["bg"], fg=C["ember"], font=(self.font, 10, "bold")).pack(side="left", anchor="n", padx=(4, 8))
+                    tk.Label(row, text=clean(s.lstrip("-* ").strip()), bg=C["bg"], fg=C["dim"], font=(self.font, 10), wraplength=540, justify="left").pack(side="left", anchor="w")
+        footer = tk.Frame(w, bg=C["sidebar"], height=64); self._dock_footer(footer); footer.pack_propagate(False)
+        self.btn(footer, "Entendi", "apply", w.destroy, big=True).pack(side="right", padx=20, pady=12)
+
+    def _check_health_alerts(self):
+        """Ao abrir, em segundo plano: disco, espaço livre e Defender. O que piorou acende a bolinha da tela certa."""
+        def work():
+            try: disks = read_disk_health()
+            except Exception: disks = None
+            try: defender = read_defender()
+            except Exception: defender = None
+            return disks, read_space(), defender
+        def done(res):
+            disks, space, defender = res
+            if disks is not None and getattr(self, "disk_health", None) is None: self.disk_health = disks   # a tela já abre com a leitura
+            if defender is not None and getattr(self, "defender_result", None) is None: self.defender_result = defender
+            alerts = health_alerts(disks, space, defender)
+            for page, text in alerts:
+                self.console(f"aviso na abertura: {text}")
+                if page in self.nav and self.current_page != page: self.nav[page].set_badge(True)
+            if alerts: self.toast("Seu PC precisa de atenção: " + "; ".join(t for _, t in alerts) + ". Veja as bolinhas verdes no menu.", "warn")
+        threading.Thread(target=lambda: self.ui(done, work()), daemon=True).start()
+
     def _startup_self_checks(self):
         """Ao abrir: apaga o .exe antigo de uma atualização, oferece instalar (uma vez) e procura versão nova sem atrapalhar."""
+        self._show_whats_new()
+        self._check_health_alerts()
         cleanup_old_exe()
         if running_exe() and not running_installed() and not is_installed() and not SETTINGS.get("install_declined"): self.install_self()
         if update_url() and running_exe(): self.check_self_update(quiet=True)

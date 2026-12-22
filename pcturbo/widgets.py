@@ -59,9 +59,9 @@ def round_rect(cv, x1, y1, x2, y2, r, fill="", outline="", width=1, tags=()):
         cv.create_line(x1 + r, y1, x2 - r, y1, **L); cv.create_line(x1 + r, y2, x2 - r, y2, **L)
         cv.create_line(x1, y1 + r, x1, y2 - r, **L); cv.create_line(x2, y1 + r, x2, y2 - r, **L)
 
-def pill_tag(parent, text, fg, bg, fill=None, font=("Segoe UI", 7, "bold")):
+def pill_tag(parent, text, fg, bg, fill=None, font=("Segoe UI", 8, "bold")):
     """Etiqueta em formato de pílula (cantos totalmente arredondados)."""
-    f = tkfont.Font(family=font[0], size=font[1], weight=font[2])
+    f = tkfont.Font(family=font[0], size=font[1], weight=font[2] if len(font) > 2 else "normal")
     w, h = f.measure(text) + 20, f.metrics("linespace") + 8
     cv = tk.Canvas(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0)
     cv.create_polygon(_round_pts(0, 0, w, h, h / 2), smooth=True, fill=fill or _lerp_color(bg, fg, 0.14), outline="")
@@ -89,6 +89,7 @@ class Card(tk.Frame):
         self.canvas.place(x=0, y=0, relwidth=1, relheight=1)
         self.content = tk.Frame(self, bg=bg)
         self.content.pack(fill="both", expand=True, padx=pad, pady=pad)
+        hover_border = C["ember"] if hover_border else None   # uma cor só ao passar o mouse, em qualquer cartão
         self.bg_color, self.border, self.hover_border = bg, border, hover_border
         self.hover_bg = _lerp_color(bg, "#FFFFFF", 0.03) if hover_border else None
         self.radius = radius
@@ -193,9 +194,9 @@ class PillButton(tk.Canvas):
             self._target = 0.0
             self._t = 0.0
         self._redraw()
-    def set_colors(self, fill, fg, hover):
+    def set_colors(self, fill, fg, hover, outline=None):
         """Troca a cor do botão já desenhado (ex.: fica verde quando há algo selecionado)."""
-        self.fill, self.fg, self.hover, self.base_outline = fill, fg, hover, fill
+        self.fill, self.fg, self.hover, self.base_outline = fill, fg, hover, outline or fill
         self._redraw()
     def _kick(self):
         if not self._running: self._running = True; self._step()
@@ -391,7 +392,7 @@ class StatusBadge(tk.Canvas):
     """Badge arredondado para estados como Aplicado, Desativado e Manual."""
     def __init__(self,parent,text="",bg=None,fg=None,fill=None,height=24,font=None,outline=None):
         self.parent_bg = bg if bg is not None else _bg_of(parent)
-        self.fill = fill or C["raised"]; self.fg = fg or C["text"]; self.outline = outline or self.fill; self.font = font or ("Segoe UI",8,"bold")
+        self.fill = fill or C["raised"]; self.fg = fg or C["text"]; self.outline = outline or self.fill; self.font = font or ("Segoe UI",9,"bold")
         self.height=height
         self.font_obj=tkfont.Font(family=self.font[0],size=self.font[1],weight=self.font[2] if len(self.font)>2 else "normal")
         self.text=text

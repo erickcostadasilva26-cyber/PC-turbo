@@ -1,5 +1,35 @@
 # O que mudou no PC Turbo
 
+## 6.2.2 — dezembro de 2026
+
+**Visual (polimento geral)**
+- Cabeçalhos iguais em todas as telas: o Início ganhou título e subtítulo como as outras, e o "Modo avançado / Voltar ao modo simples" virou botão.
+- Cartões acendem numa cor só (vermelho) ao passar o mouse, em vez de azul, verde, amarelo ou vermelho dependendo do cartão.
+- Nenhum texto abaixo de 9 pt; etiquetas (Seguro, Avançado, Reversível, Desativado...) no mesmo formato de pílula.
+- Cartões já aplicados não mostram mais o botão apagado "✓ Aplicado" repetindo a etiqueta.
+- Limpeza: marcadores verdes com certinho, iguais aos das outras telas.
+- Programas pesados: linha vazia não mostra botão Fechar.
+- A barrinha de progresso de baixo só aparece durante uma tarefa.
+- Drivers: aviso com ícone antes da primeira pesquisa. Jogos: estrela de favorito desenhada, maior e mais nítida.
+
+## 6.2.1 — dezembro de 2026
+
+**Visual**
+- Botões secundários (Procurar, Verificar, Mostrar, Detalhes, Gerenciador de Dispositivos...) ganharam cor: fundo vinho, borda vermelha e texto branco, fáceis de achar em todas as telas. Remover e Fechar ficaram em vermelho escuro com borda; Cancelar e Fechar janela, neutros com borda clara.
+- Dois botões secundários na mesma linha não ficam mais iguais: o segundo (ex.: "Gerenciador de Dispositivos" ao lado de "Verificar de novo") fica neutro com borda clara.
+- Windows Update: "Instalar selecionadas" fica verde quando há atualização marcada, igual ao "Atualizar selecionados" de Programas.
+
+## 6.2.0 — dezembro de 2026
+
+**Novidades**
+- Avisos ao abrir: o PC Turbo confere sozinho a saúde dos discos, o espaço livre (menos de 10% em algum disco) e o Microsoft Defender (proteção desligada ou definições com mais de 7 dias). O que piorou aparece num aviso e acende a bolinha verde da tela certa no menu: Sistema, Limpeza ou Diagnóstico.
+
+## 6.1.9 — dezembro de 2026
+
+**Novidades**
+- Painel: "Programas pesados agora" mostra os 5 programas que mais usam o processador e os 5 que mais usam a memória, com o ícone de cada um, atualizando a cada 3 segundos. O botão Fechar encerra o programa (pede confirmação); partes do Windows e do antivírus não têm o botão.
+- Depois de atualizar, o PC Turbo abre uma janela com as novidades da versão nova.
+
 ## 6.1.8 — dezembro de 2026
 
 **Projeto**

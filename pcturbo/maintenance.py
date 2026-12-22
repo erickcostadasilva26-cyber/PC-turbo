@@ -597,4 +597,113 @@ def disk_speed_test(root, size_mb=512, clock=time.perf_counter):
 
 
 # Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.
+# --------------------------------------------------------------------------
+# Programas pesados agora (Painel)
+# --------------------------------------------------------------------------
+# Partes do Windows e do antivírus: aparecem na lista, mas sem o botão Fechar (fechar trava ou reinicia o PC).
+PROTECTED_PROCS = {"system", "idle", "registry", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso", "svchost",
+                   "dwm", "fontdrvhost", "memory compression", "msmpeng", "nissrv", "securityhealthservice", "mpdefendercoreservice",
+                   "explorer", "sihost", "ctfmon", "spoolsv", "audiodg", "conhost", "runtimebroker", "taskhostw", "searchindexer",
+                   "searchhost", "startmenuexperiencehost", "shellexperiencehost", "textinputhost", "wudfhost", "dllhost", "smartscreen"}
+
+def _f(v):
+    try: return None if v is None or v == "" else float(v)
+    except (TypeError, ValueError): return None
+
+def group_processes(rows, prev, dt, ncpu, own_pid=None):
+    """Junta processos de mesmo nome (o Chrome abre dezenas). CPU% = tempo de processador gasto desde a leitura
+    anterior (prev: {pid: segundos}), dividido pelos núcleos, como o Gerenciador de Tarefas. Devolve (grupos, novo prev)."""
+    groups, seen = {}, {}
+    for r in rows or ():
+        name = str(r.get("name") or "").strip()
+        if not name: continue
+        pid = int(_f(r.get("id")) or 0); cpu = _f(r.get("cpu")); mem = _f(r.get("mem")) or 0.0
+        g = groups.setdefault(name.lower(), {"name": name, "label": "", "path": "", "pids": [], "mem": 0.0, "cpu": None})
+        g["pids"].append(pid); g["mem"] += mem
+        if not g["path"] and r.get("path"): g["path"] = str(r["path"])
+        if not g["label"] and str(r.get("desc") or "").strip(): g["label"] = str(r["desc"]).strip()
+        if cpu is None: continue
+        seen[pid] = cpu
+        if pid in prev and dt > 0: g["cpu"] = (g["cpu"] or 0.0) + max(0.0, cpu - prev[pid]) / dt / max(1, ncpu) * 100
+    for g in groups.values():
+        g["label"] = (g["label"] or g["name"])[:42]
+        g["protected"] = g["name"].lower() in PROTECTED_PROCS or (own_pid in g["pids"])
+        if g["cpu"] is not None: g["cpu"] = min(100.0, g["cpu"])
+    return list(groups.values()), seen
+
+def top_processes(groups, n=5):
+    """(mais processador, mais memória), cada um com até n grupos."""
+    by_cpu = sorted((g for g in groups if g["cpu"] is not None), key=lambda g: -g["cpu"])[:n]
+    return by_cpu, sorted(groups, key=lambda g: -g["mem"])[:n]
+
+def fmt_mem(b):
+    mb = (b or 0) / 1048576
+    return f"{mb / 1024:.1f} GB" if mb >= 1024 else f"{mb:.0f} MB"
+
+_DESC_CACHE = {}
+
+def file_description(path):
+    """Nome amigável do .exe ("Google Chrome"), lido das propriedades do arquivo. Guardado por caminho."""
+    if not IS_WIN or not path: return ""
+    if path in _DESC_CACHE: return _DESC_CACHE[path]
+    from ctypes import wintypes
+    desc = ""
+    try:
+        v = ctypes.windll.version; size = v.GetFileVersionInfoSizeW(path, None)
+        if size:
+            buf = ctypes.create_string_buffer(size); p = ctypes.c_void_p(); n = wintypes.UINT()
+            if v.GetFileVersionInfoW(path, 0, size, buf) and v.VerQueryValueW(buf, "\\VarFileInfo\\Translation", ctypes.byref(p), ctypes.byref(n)) and n.value >= 4:
+                lang, cp = struct.unpack("<HH", ctypes.string_at(p.value, 4))
+                if v.VerQueryValueW(buf, f"\\StringFileInfo\\{lang:04x}{cp:04x}\\FileDescription", ctypes.byref(p), ctypes.byref(n)) and n.value:
+                    desc = ctypes.wstring_at(p.value, n.value).rstrip("\0").strip()
+    except Exception: desc = ""
+    if len(_DESC_CACHE) > 600: _DESC_CACHE.clear()
+    _DESC_CACHE[path] = desc
+    return desc
+
+def read_processes():
+    """Lista de processos direto da API do Windows (sem abrir PowerShell a cada 3 s, que pesaria mais que o próprio painel):
+    [{id, name, path, desc, cpu (segundos de processador desde que abriu), mem (bytes na memória)}]. None se falhar."""
+    if not IS_WIN: return None
+    from ctypes import wintypes
+    class PE(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("pid", wintypes.DWORD), ("heap", ctypes.c_size_t),
+                    ("mod", wintypes.DWORD), ("threads", wintypes.DWORD), ("ppid", wintypes.DWORD), ("prio", ctypes.c_long),
+                    ("flags", wintypes.DWORD), ("exe", ctypes.c_wchar * 260)]
+    class PMC(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [(f, ctypes.c_size_t) for f in (
+            "peak_ws", "ws", "qpp", "qp", "qpnp", "qnp", "pagefile", "peak_pagefile")]
+    k32 = ctypes.windll.kernel32; H = wintypes.HANDLE
+    k32.CreateToolhelp32Snapshot.restype = H; k32.OpenProcess.restype = H
+    snap = k32.CreateToolhelp32Snapshot(2, 0)   # TH32CS_SNAPPROCESS
+    if not snap or snap == H(-1).value: return None
+    rows = []
+    ft = lambda f: (f.dwHighDateTime << 32 | f.dwLowDateTime) / 1e7
+    try:
+        e = PE(); e.dwSize = ctypes.sizeof(PE); ok = k32.Process32FirstW(H(snap), ctypes.byref(e))
+        while ok:
+            if e.pid > 4:
+                exe = e.exe; row = {"id": int(e.pid), "name": exe[:-4] if exe.lower().endswith(".exe") else exe, "path": "", "desc": "", "cpu": None, "mem": None}
+                h = k32.OpenProcess(0x1000, False, e.pid)   # PROCESS_QUERY_LIMITED_INFORMATION: só leitura
+                if h:
+                    try:
+                        c, x, kt, ut = (wintypes.FILETIME() for _ in range(4))
+                        if k32.GetProcessTimes(H(h), ctypes.byref(c), ctypes.byref(x), ctypes.byref(kt), ctypes.byref(ut)): row["cpu"] = ft(kt) + ft(ut)
+                        pm = PMC(); pm.cb = ctypes.sizeof(PMC)
+                        if k32.K32GetProcessMemoryInfo(H(h), ctypes.byref(pm), pm.cb): row["mem"] = pm.ws
+                        buf = ctypes.create_unicode_buffer(1024); n = wintypes.DWORD(1024)
+                        if k32.QueryFullProcessImageNameW(H(h), 0, buf, ctypes.byref(n)): row["path"] = buf.value
+                    finally: k32.CloseHandle(H(h))
+                rows.append(row)
+            ok = k32.Process32NextW(H(snap), ctypes.byref(e))
+    finally: k32.CloseHandle(H(snap))
+    for r in rows: r["desc"] = file_description(r["path"])
+    return rows
+
+def kill_processes(pids):
+    """Encerra na hora (taskkill /F). Quem chama já pediu confirmação."""
+    args = ["taskkill", "/F"]
+    for p in pids: args += ["/PID", str(int(p))]
+    return run(args, timeout=30)
+
 __all__ = [n for n in list(globals()) if not n.startswith("__")]
