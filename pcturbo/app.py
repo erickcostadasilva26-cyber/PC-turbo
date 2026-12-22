@@ -105,6 +105,10 @@ class App(MaintenancePages):
             val = ctypes.c_int(1 if THEME == "dark" else 0)
             for attr in (20, 19):   # DWMWA_USE_IMMERSIVE_DARK_MODE (19 nas builds antigas)
                 if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0: break
+            # A janela já está na tela: o Windows só repinta a barra na próxima troca de foco (ficava branca até
+            # clicar em outro lugar). WM_NCACTIVATE desliga e religa o estado atual para repintar agora.
+            u32 = ctypes.windll.user32; active = int(u32.GetForegroundWindow() == hwnd)
+            u32.SendMessageW(hwnd, 0x0086, 1 - active, 0); u32.SendMessageW(hwnd, 0x0086, active, 0)
         except Exception: pass
 
     def _ensure_maximized(self):
@@ -760,12 +764,12 @@ class App(MaintenancePages):
         for task in candidates:
             var = tk.BooleanVar(value=True); vars_.append((task, var))
             row = tk.Frame(body, bg=C["surface"]); row.pack(fill="x", pady=4)
-            tk.Checkbutton(row, variable=var, bg=C["surface"], activebackground=C["surface"], selectcolor=C["raised"], bd=0, highlightthickness=0).pack(side="left", padx=10)
+            CheckBadge(row, var, bg=C["surface"], size=24).pack(side="left", padx=(12, 12))
             info = tk.Frame(row, bg=C["surface"]); info.pack(side="left", fill="x", expand=True, pady=9)
             tk.Label(info, text=task.title, bg=C["surface"], fg=C["text"], font=(self.font, 10, "bold")).pack(anchor="w")
             tk.Label(info, text=task.summary, bg=C["surface"], fg=C["dim"], font=(self.font, 9), wraplength=560, justify="left").pack(anchor="w", pady=(2, 0))
         restore = tk.BooleanVar(value=(is_admin() and not SIM))
-        tk.Checkbutton(body, text="Criar ponto de restauração antes", variable=restore, bg=C["bg"], fg=C["text"], activebackground=C["bg"], activeforeground=C["text"], selectcolor=C["raised"], bd=0, font=(self.font, 9)).pack(anchor="w", pady=(12, 0))
+        labeled_check(body, "Criar ponto de restauração antes", restore, C["bg"], C["text"], (self.font, 9)).pack(anchor="w", pady=(12, 0))
         footer = tk.Frame(w, bg=C["sidebar"], height=70); footer.pack(fill="x", side="bottom", before=body); footer.pack_propagate(False)
         def cancel():
             if w.winfo_exists(): w.destroy()
@@ -851,9 +855,7 @@ class App(MaintenancePages):
         refresh_count()
         restore=tk.BooleanVar(value=False)
         if is_admin() and not SIM:
-            tk.Checkbutton(footer,text='Criar ponto de restauração',variable=restore,bg=C['sidebar'],fg=C['dim'],
-                           activebackground=C['sidebar'],activeforeground=C['text'],selectcolor=C['raised'],
-                           bd=0,font=(self.font,8)).pack(side='left',padx=(8,0))
+            labeled_check(footer,'Criar ponto de restauração',restore,C['sidebar'],C['dim'],(self.font,8)).pack(side='left',padx=(8,0))
         def continue_review():
             selected=[task for task,var in choices if var.get()]
             w.destroy()
@@ -899,12 +901,12 @@ class App(MaintenancePages):
         for t in candidates:
             var=tk.BooleanVar(value=True); vars_.append((t,var))
             row=tk.Frame(body,bg=C['surface']); row.pack(fill='x',padx=24,pady=4)
-            tk.Checkbutton(row,variable=var,bg=C['surface'],activebackground=C['surface'],selectcolor=C['raised'],bd=0,highlightthickness=0).pack(side='left',padx=10)
+            CheckBadge(row,var,bg=C['surface'],size=24).pack(side='left',padx=(12,12))
             info=tk.Frame(row,bg=C['surface']); info.pack(side='left',fill='x',expand=True,pady=8)
             tk.Label(info,text=t.title,bg=C['surface'],fg=C['text'],font=(self.font,10,'bold')).pack(anchor='w')
             tk.Label(info,text=t.summary,bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=430,justify='left').pack(anchor='w',pady=(2,0))
         restore=tk.BooleanVar(value=(is_admin() and not SIM))
-        tk.Checkbutton(body,text='Criar ponto de restauração antes',variable=restore,bg=C['bg'],fg=C['text'],activebackground=C['bg'],activeforeground=C['text'],selectcolor=C['raised'],bd=0,font=(self.font,9)).pack(anchor='w',padx=24,pady=(12,16))
+        labeled_check(body,'Criar ponto de restauração antes',restore,C['bg'],C['text'],(self.font,9)).pack(anchor='w',padx=24,pady=(12,16))
         footer=tk.Frame(w,bg=C['sidebar'],height=64); self._dock_footer(footer); footer.pack_propagate(False)
         def confirm():
             selected=[t for t,v in vars_ if v.get()]

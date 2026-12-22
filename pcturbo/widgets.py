@@ -460,6 +460,15 @@ class CheckBadge(tk.Canvas):
             pass
 
 
+def labeled_check(parent, text, variable, bg, fg, font):
+    """CheckBadge verde com texto ao lado; clicar no texto também marca/desmarca."""
+    f = tk.Frame(parent, bg=bg)
+    CheckBadge(f, variable, bg=bg, size=22).pack(side="left", padx=(0, 8))
+    lbl = tk.Label(f, text=text, bg=bg, fg=fg, font=font, cursor="hand2"); lbl.pack(side="left")
+    lbl.bind("<Button-1>", lambda _=None: variable.set(not bool(variable.get())))
+    return f
+
+
 class ToastManager:
     """Notificações internas elegantes, sem janelas transparentes problemáticas."""
     KIND_META = {

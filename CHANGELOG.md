@@ -1,5 +1,16 @@
 # O que mudou no PC Turbo
 
+## 6.1.6 — dezembro de 2026
+
+**Correções**
+- Saúde dos discos: além do estado do Windows (que só acusa falha com o disco quase morto), o PC Turbo agora lê o SMART do próprio disco, como o CrystalDiskInfo. Em SSD e HD SATA: setores realocados, pendentes e ilegíveis (Atenção), indicador que passou do limite e aviso de falha do disco (Com problema). Em SSD NVMe: aviso crítico, área reserva, erros de mídia, temperatura, desgaste e horas ligado.
+
+## 6.1.5 — dezembro de 2026
+
+**Visual**
+- Marcadores das janelas de revisão (perfis prontos, perfil CS2, otimizar com 1 clique, ações recomendadas e "Criar ponto de restauração") trocados pelo marcador verde com certinho, igual ao da tela Programas. Clicar no texto também marca.
+- A barra de título do Windows abria branca e só ficava escura depois de clicar em outra janela. Agora ela já abre escura.
+
 ## 6.1.4 — dezembro de 2026
 
 **Visual**

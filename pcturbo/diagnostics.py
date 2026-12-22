@@ -8,12 +8,27 @@ from .tasks import *  # noqa: F401,F403
 # Saúde dos discos (só leitura)
 # --------------------------------------------------------------------------
 # Get-PhysicalDisk funciona sem administrador; os contadores (temperatura, desgaste, erros) normalmente pedem administrador.
+# O "HealthStatus" do Windows só vira Unhealthy com o disco quase morto. Por isso também lemos o SMART bruto,
+# como o CrystalDiskInfo: atributos de discos SATA (root\wmi, pede administrador) e o log de saúde do NVMe (read_nvme_log).
 DISK_HEALTH_PS = r"""
+$wd = @{}; try { Get-CimInstance Win32_DiskDrive | % { $wd[[string]$_.Index] = [string]$_.PNPDeviceID } } catch {}
+$fd = @(); $ft = @(); $fs = @()
+try { $fd = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictData -ErrorAction Stop) } catch {}
+try { $ft = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictThresholds -ErrorAction Stop) } catch {}
+try { $fs = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus -ErrorAction Stop) } catch {}
+function pick($list, $pnp) {
+  if (-not $pnp) { return $null }
+  $list | ? { ([string]$_.InstanceName).StartsWith($pnp, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+}
 $out = @()
 foreach ($d in (Get-PhysicalDisk | Sort-Object DeviceId)) {
   $r = $null
   try { $r = $d | Get-StorageReliabilityCounter -ErrorAction Stop } catch { $r = $null }
+  $pnp = $wd[[string]$d.DeviceId]; $sd = pick $fd $pnp; $st = pick $ft $pnp; $ss = pick $fs $pnp
   $out += [pscustomobject]@{
+    id=[string]$d.DeviceId
+    smart=$(if($sd){[int[]]$sd.VendorSpecific}else{$null}); thr=$(if($st){[int[]]$st.VendorSpecific}else{$null})
+    predict=$(if($ss){[bool]$ss.PredictFailure}else{$null})
     name=[string]$d.FriendlyName; media=[string]$d.MediaType; bus=[string]$d.BusType; size=$d.Size
     health=[string]$d.HealthStatus; counters=[bool]$r
     temp=$(if($r){$r.Temperature}else{$null}); wear=$(if($r){$r.Wear}else{$null}); hours=$(if($r){$r.PowerOnHours}else{$null})
@@ -38,8 +53,49 @@ def parse_disk_health(text):
         disks.append({"name": str(d.get("name") or "Disco").strip(), "media": str(d.get("media") or ""), "bus": str(d.get("bus") or ""),
                       "size": _num(d.get("size")), "health": str(d.get("health") or ""), "counters": bool(d.get("counters")),
                       "temp": _num(d.get("temp")), "wear": _num(d.get("wear")), "hours": _num(d.get("hours")),
-                      "rerr": _num(d.get("rerr")), "werr": _num(d.get("werr"))})
+                      "rerr": _num(d.get("rerr")), "werr": _num(d.get("werr")), "id": str(d.get("id") or ""),
+                      "ata": parse_ata_smart(d.get("smart"), d.get("thr")), "predict": d.get("predict"), "nvme": None})
     return disks
+
+# Atributos SMART que o CrystalDiskInfo usa para "Cuidado": qualquer valor bruto acima de zero é dano real na superfície.
+ATA_BAD_SECTORS = {5: "setores realocados", 197: "setores pendentes", 198: "setores que não puderam ser lidos"}
+
+def parse_ata_smart(data, thresholds):
+    """Tabela SMART de disco SATA (512 bytes do WMI) -> {id: (valor, pior, bruto, limite)}. Sem dados: {}."""
+    if not data or len(data) < 362: return {}
+    thr = {}
+    for i in range(2, min(len(thresholds or ()), 362), 12):
+        if thresholds[i]: thr[thresholds[i]] = thresholds[i + 1]
+    attrs = {}
+    for i in range(2, 362, 12):
+        b = data[i:i + 12]
+        if not b[0]: continue
+        attrs[b[0]] = (b[3], b[4], int.from_bytes(bytes(x & 255 for x in b[5:9]), "little"), thr.get(b[0], 0))
+    return attrs
+
+def parse_nvme_log(b):
+    """Log de saúde NVMe (página 02h, 512 bytes): aviso crítico, reserva, desgaste, temperatura, horas e erros de mídia."""
+    if not b or len(b) < 192: return None
+    u = lambda a, z: int.from_bytes(bytes(b[a:z]), "little")
+    return {"critical": b[0], "temp": (u(1, 3) - 273) if u(1, 3) else None, "spare": b[3], "spare_thr": b[4],
+            "used": b[5], "hours": u(128, 144), "media_errors": u(160, 176)}
+
+def read_nvme_log(index):
+    """Pede ao driver do Windows o log de saúde do SSD NVMe (só leitura; pede administrador). None se não der."""
+    if not IS_WIN: return None
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    k32.CreateFileW.restype = wintypes.HANDLE
+    h = k32.CreateFileW(f"\\\\.\\PhysicalDrive{int(index)}", 0xC0000000, 3, None, 3, 0, None)
+    if not h or h == wintypes.HANDLE(-1).value: return None
+    try:
+        # STORAGE_PROPERTY_QUERY(StorageDeviceProtocolSpecificProperty) + STORAGE_PROTOCOL_SPECIFIC_DATA(NVMe, log page 2)
+        head = struct.pack("<II", 50, 0) + struct.pack("<10I", 3, 2, 2, 0, 40, 512, 0, 0, 0, 0)
+        buf = ctypes.create_string_buffer(head + bytes(512)); got = wintypes.DWORD()
+        if not k32.DeviceIoControl(h, 0x2D1400, buf, len(buf), buf, len(buf), ctypes.byref(got), None): return None
+        return parse_nvme_log(buf.raw[48:48 + 512])
+    finally:
+        k32.CloseHandle(h)
 
 def disk_kind_label(d):
     """'SSD NVMe · 512 GB' a partir do tipo, do barramento e do tamanho."""
@@ -55,10 +111,21 @@ def disk_verdict(d):
     """(tipo do aviso, rótulo, explicação). Problema de verdade vem primeiro; depois desgaste e calor."""
     health = (d.get("health") or "").lower()
     errors = (d.get("rerr") or 0) + (d.get("werr") or 0)
-    if health == "unhealthy" or errors > 0:
-        why = "o Windows marcou este disco como com falha" if health == "unhealthy" else f"{int(errors)} erros de leitura ou escrita que não foram corrigidos"
-        return "err", "Com problema", f"Faça backup dos seus arquivos agora: {why}."
-    notes = []
+    bad, notes = [], []
+    if health == "unhealthy": bad.append("o Windows marcou este disco como com falha")
+    if errors > 0: bad.append(f"{int(errors)} erros de leitura ou escrita que não foram corrigidos")
+    if d.get("predict"): bad.append("o próprio disco avisou pelo SMART que pode falhar")
+    for aid, (value, _worst, raw, thr) in sorted((d.get("ata") or {}).items()):
+        if 0 < thr < 0xFE and 0 < value <= thr: bad.append(f"o indicador SMART {aid:02X}h passou do limite de segurança")
+        elif aid in ATA_BAD_SECTORS and raw > 0: notes.append(f"tem {raw} {ATA_BAD_SECTORS[aid]}")
+    n = d.get("nvme")
+    if n:
+        if n["critical"] & 0x1D: bad.append("o SSD acionou o aviso crítico de saúde")
+        if n["spare_thr"] and n["spare"] < n["spare_thr"]: bad.append(f"a área reserva acabou ({n['spare']}%)")
+        if n["critical"] & 0x02: notes.append("acionou o aviso de temperatura")
+        if n["media_errors"]: notes.append(f"registrou {n['media_errors']} erros de mídia")
+    if bad: return "err", "Com problema", "Faça backup dos seus arquivos agora: " + "; ".join(bad) + "."
+    if notes: notes[-1] += "; faça backup e acompanhe"
     wear, temp = d.get("wear"), d.get("temp")
     if wear is not None and wear >= 80: notes.append(f"já usou {int(wear)}% da vida útil; planeje a troca")
     hot = 55 if d.get("media") == "HDD" else 70
@@ -80,7 +147,15 @@ def disk_details(d, admin):
 
 def read_disk_health():
     code, out = ps(DISK_HEALTH_PS, timeout=60)
-    return parse_disk_health(out) if code == 0 else []
+    disks = parse_disk_health(out) if code == 0 else []
+    for d in disks:
+        if d["bus"] != "NVMe" or not d["id"].isdigit(): continue
+        try: d["nvme"] = n = read_nvme_log(d["id"])
+        except Exception: n = None
+        if n:   # o log do próprio SSD é mais completo que os contadores do Windows
+            d["temp"] = d["temp"] or n["temp"]; d["hours"] = d["hours"] or n["hours"] or None
+            if d["wear"] is None or not d["counters"]: d["wear"] = n["used"]; d["counters"] = True
+    return disks
 
 # --------------------------------------------------------------------------
 # Programas desatualizados (winget, só leitura)

@@ -306,6 +306,22 @@ def self_test():
     check("discos: desgaste e calor avisam", lambda: disk_verdict(_d(wear=85))[0] == "warn" and disk_verdict(_d(temp=72))[0] == "warn"
           and disk_verdict(_d(temp=60))[0] == "ok" and disk_verdict(_d(media="HDD", temp=56))[0] == "warn")
     check("discos: aviso do Windows e sem leitura", lambda: disk_verdict(_d(health="Warning"))[0] == "warn" and disk_verdict(_d(health=""))[0] == "unknown")
+    def _ata(*attrs):   # (id, valor, bruto, limite) -> tabelas SMART de 512 bytes, como o WMI devolve
+        data, thr = [0] * 512, [0] * 512
+        for k, (aid, val, raw, lim) in enumerate(attrs):
+            o = 2 + 12 * k; data[o], data[o + 3], data[o + 4] = aid, val, val
+            data[o + 5:o + 11] = list(raw.to_bytes(6, "little")); thr[o], thr[o + 1] = aid, lim
+        return parse_ata_smart(data, thr)
+    check("discos SMART: lê a tabela SATA", lambda: _ata((5, 100, 8, 10), (9, 99, 1234, 0))[5] == (100, 100, 8, 10) and parse_ata_smart(None, None) == {})
+    check("discos SMART: setores ruins avisam mesmo com o Windows dizendo Healthy", lambda: disk_verdict(_d(ata=_ata((5, 100, 8, 10))))[0] == "warn"
+          and "8 setores realocados" in disk_verdict(_d(ata=_ata((5, 100, 8, 10))))[2] and disk_verdict(_d(ata=_ata((197, 100, 0, 0))))[0] == "ok")
+    check("discos SMART: limite passado ou aviso do disco = problema", lambda: disk_verdict(_d(ata=_ata((1, 5, 0, 6))))[0] == "err"
+          and disk_verdict(_d(predict=True))[0] == "err" and disk_verdict(_d(ata=_ata((1, 100, 0, 0xFE))))[0] == "ok")
+    _nv = bytearray(512); _nv[1:3] = (273 + 38).to_bytes(2, "little"); _nv[3], _nv[4], _nv[5] = 100, 10, 7; _nv[128:136] = (5000).to_bytes(8, "little")
+    check("discos NVMe: lê o log de saúde", lambda: parse_nvme_log(bytes(_nv)) == {"critical": 0, "temp": 38, "spare": 100, "spare_thr": 10, "used": 7, "hours": 5000, "media_errors": 0})
+    def _nvd(**kw): n = parse_nvme_log(bytes(_nv)); n.update(kw); return disk_verdict(_d(nvme=n))[0]
+    check("discos NVMe: aviso crítico, reserva e erros", lambda: _nvd() == "ok" and _nvd(critical=4) == "err" and _nvd(spare=5) == "err"
+          and _nvd(critical=2) == "warn" and _nvd(media_errors=3) == "warn")
     check("discos: detalhes com e sem administrador", lambda: disk_details(_d(), False) == "41 °C · desgaste 3% · 12.430 h ligado"
           and "administrador" in disk_details(parse_disk_health(_many)[1], False) and "não informa" in disk_details(parse_disk_health(_many)[1], True))
     check("discos: PowerShell sem valor interpolado", lambda: "$env:" not in DISK_HEALTH_PS and "ConvertTo-Json -InputObject @(" in DISK_HEALTH_PS)

@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -30,7 +31,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.1.4"
+VERSION = "6.1.6"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
