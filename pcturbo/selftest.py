@@ -209,6 +209,16 @@ def self_test():
         return calls and calls[0].startswith("860x678+") and calls[1] == (720, 580)
     check("atualização: manifesto da versão aponta para o .exe certo e passa na validação", lambda: (lambda m: validate_manifest(m)["url"].endswith("/v6.2.0/PC_Turbo_6.exe")
           and m["sha256"] == hashlib.sha256(b"exe").hexdigest() and update_url().startswith("https://github.com/"))(build_manifest("6.2.0", b"exe")))
+    def _fresh_env():
+        old = dict(os.environ)
+        try:
+            os.environ.update({"_PYI_APPLICATION_HOME_DIR": "x", "_MEIPASS2": "y", "TCL_LIBRARY": "z", "PATH": old.get("PATH", "")})
+            fresh_child_env()
+            return (os.environ.get("PYINSTALLER_RESET_ENVIRONMENT") == "1" and "_PYI_APPLICATION_HOME_DIR" not in os.environ
+                    and "TCL_LIBRARY" not in os.environ and "PATH" in os.environ and frozen_tcl_missing() is False)
+        finally:
+            os.environ.clear(); os.environ.update(old)
+    check("atualização: a cópia nova abre limpa, sem a pasta temporária da antiga", _fresh_env)
     check("janelas: cabem na tela (768 px) e não chamam a si mesmas", _fit_ok)
     check("velocidade do disco: tipo pela leitura e arquivo no disco certo", lambda: speed_class(3000).endswith("NVMe") and "SATA" in speed_class(520)
           and "HD rápido" in speed_class(264) and "HD comum" in speed_class(100) and speed_class(0) == "" and speed_test_path("Z:\\").endswith(SPEED_FILE))

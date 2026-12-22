@@ -30,7 +30,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.1.1"
+VERSION = "6.1.2"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -679,10 +679,24 @@ def acquire_single_instance(wait=0.0):
             time.sleep(0.5)
     except Exception: return True
 
+def fresh_child_env():
+    """Prepara o ambiente para abrir uma cópia NOVA e independente do .exe (PyInstaller, um arquivo só).
+    Sem isso o processo novo herda as variáveis do atual e tenta usar a pasta temporária dele (_MEIxxxx),
+    que é apagada quando este fecha: o PC Turbo atualizado abria com "Can't find a usable init.tcl"."""
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    for k in list(os.environ):
+        if k.startswith("_PYI") or k in ("_MEIPASS2", "TCL_LIBRARY", "TK_LIBRARY"): os.environ.pop(k, None)
+
 def relaunch(exe, args="--after-update"):
     """Abre o .exe pelo Windows (ShellExecute): funciona com o pedido de administrador do .exe, que o Popen recusa."""
     if not IS_WIN: return False
+    fresh_child_env()
     return ctypes.windll.shell32.ShellExecuteW(None, "open", exe, args, os.path.dirname(exe), 1) > 32
+
+def frozen_tcl_missing():
+    """.exe aberto com a pasta temporária de outra cópia (já apagada): o Tk não vai achar a biblioteca dele."""
+    base = getattr(sys, "_MEIPASS", None)
+    return bool(getattr(sys, "frozen", False) and base and not os.path.isfile(os.path.join(base, "_tcl_data", "init.tcl")))
 
 # Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.1.2 — dezembro de 2026
+
+**Correções**
+- Depois de atualizar pelo próprio programa, a versão nova não abria ("O PC Turbo não conseguiu abrir": `Can't find a usable init.tcl`). Ela herdava a pasta temporária da versão antiga, que é apagada quando a antiga fecha. Agora a cópia nova abre limpa, e, se mesmo assim abrir com a pasta antiga, ela se reabre sozinha.
+
 ## 6.1.1 — dezembro de 2026
 
 **Correções**

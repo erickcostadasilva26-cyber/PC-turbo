@@ -64,6 +64,11 @@ def main():
         try: ctypes.windll.user32.MessageBoxW(None, f"O {APP} já está aberto.", APP, 0x40)
         except Exception: pass
         return
+    # Checado só depois de esperar a versão antiga fechar: é quando a pasta temporária dela some.
+    if frozen_tcl_missing() and "--fresh" not in sys.argv:
+        # Aberto por uma versão antiga depois de atualizar, herdando a pasta temporária dela: abre de novo, limpo.
+        write_log("pasta temporária herdada de outra cópia; abrindo de novo do zero")
+        if relaunch(sys.executable, "--after-update --fresh"): return
     root = tk.Tk()
     install_crash_handlers(root)
     if IS_WIN:
