@@ -193,6 +193,10 @@ class PillButton(tk.Canvas):
             self._target = 0.0
             self._t = 0.0
         self._redraw()
+    def set_colors(self, fill, fg, hover):
+        """Troca a cor do botão já desenhado (ex.: fica verde quando há algo selecionado)."""
+        self.fill, self.fg, self.hover, self.base_outline = fill, fg, hover, fill
+        self._redraw()
     def _kick(self):
         if not self._running: self._running = True; self._step()
     def _step(self):

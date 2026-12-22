@@ -25,6 +25,8 @@ class App(MaintenancePages):
         "disable": ("#4A1A22", "#FFB4AE", C["risk"]),
         # Ação secundária com cor (ex.: "Mostrar os outros 20"): tom suave do destaque, sem competir com o botão principal.
         "soft": ("#3D1825", "#FFFFFF", C["ember"]),
+        # Pronto para executar (ex.: "Atualizar selecionados" com algo marcado). Verde escuro: texto branco legível.
+        "go": ("#15803D", "#FFFFFF", C["ok"]),
         "info": (C["raised"], C["text"], C["ember"]),   # ação secundária: neutra, a borda acende no destaque
         "ghost": (C["raised"], C["text"], C["border"]),
         # Botões de ação do painel principal: muito mais visíveis que o ghost comum.
@@ -2032,6 +2034,7 @@ class App(MaintenancePages):
             if b is None or not b.winfo_exists(): return
             n = len(getattr(self, "_program_sel", ()))
             b.itemconfig(b.label, text=f"Atualizar selecionados ({n})")
+            b.set_colors(*self.BTN_STYLES["go" if n else "ghost"])
             b.set_enabled(n > 0 and not getattr(self, "_programs_updating", False))
         except tk.TclError: pass
 

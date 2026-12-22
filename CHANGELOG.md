@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.1.4 — dezembro de 2026
+
+**Visual**
+- Programas: o botão "Atualizar selecionados" fica verde quando há pelo menos um programa marcado, e volta ao cinza quando nenhum está marcado.
+
 ## 6.1.3 — dezembro de 2026
 
 **Correções**
