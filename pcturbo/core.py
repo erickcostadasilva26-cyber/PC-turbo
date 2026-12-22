@@ -659,18 +659,30 @@ def resource_path(name):
 
 _SINGLE_INSTANCE_HANDLE = None
 
-def acquire_single_instance():
-    """True se esta é a única instância. Duas instâncias gravariam o histórico (journal.json) ao mesmo tempo."""
+def acquire_single_instance(wait=0.0):
+    """True se esta é a única instância. Duas instâncias gravariam o histórico (journal.json) ao mesmo tempo.
+    wait: segundos esperando a outra fechar (depois de atualizar ou instalar, a versão nova abre antes da antiga sair)."""
     global _SINGLE_INSTANCE_HANDLE
     if not IS_WIN: return True
     try:
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.CreateMutexW.restype = ctypes.c_void_p
-        h = k32.CreateMutexW(None, False, "Local\\PCTurbo_SingleInstance")
-        if not h: return True
-        _SINGLE_INSTANCE_HANDLE = h   # mantém o mutex vivo até o processo terminar
-        return ctypes.get_last_error() != 183   # ERROR_ALREADY_EXISTS
+        k32.CreateMutexW.restype = ctypes.c_void_p; k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        end = time.monotonic() + wait
+        while True:
+            h = k32.CreateMutexW(None, False, "Local\\PCTurbo_SingleInstance")
+            if not h: return True
+            if ctypes.get_last_error() != 183:   # ERROR_ALREADY_EXISTS
+                _SINGLE_INSTANCE_HANDLE = h   # mantém o mutex vivo até o processo terminar
+                return True
+            k32.CloseHandle(h)
+            if time.monotonic() >= end: return False
+            time.sleep(0.5)
     except Exception: return True
+
+def relaunch(exe, args="--after-update"):
+    """Abre o .exe pelo Windows (ShellExecute): funciona com o pedido de administrador do .exe, que o Popen recusa."""
+    if not IS_WIN: return False
+    return ctypes.windll.shell32.ShellExecuteW(None, "open", exe, args, os.path.dirname(exe), 1) > 32
 
 # Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

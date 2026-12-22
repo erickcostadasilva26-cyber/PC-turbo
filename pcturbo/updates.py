@@ -222,7 +222,14 @@ def uninstall_app(remove_data, log):
 # --------------------------------------------------------------------------
 # Endereço de um arquivo JSON: {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<64 hex>", "notes": "..."}.
 # Vazio = sem atualização automática. Também pode vir de personalizacao.json ("update_url") sem gerar o .exe de novo.
-UPDATE_MANIFEST_URL = ""
+# Publicado junto com cada versão em Releases do GitHub (ver docs/PUBLICAR.md). "latest" aponta sempre para a mais nova.
+UPDATE_MANIFEST_URL = "https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/latest/download/atualizacao.json"
+UPDATE_EXE_URL = "https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/download/v{version}/PC_Turbo_6.exe"
+
+def build_manifest(version, exe_bytes, notes=""):
+    """O atualizacao.json de uma versão: endereço do .exe nessa versão e o SHA-256 dele."""
+    return {"version": version, "url": UPDATE_EXE_URL.format(version=version), "sha256": hashlib.sha256(exe_bytes).hexdigest(),
+            "notes": notes or f"PC Turbo {version}. O que mudou está na página de versões do projeto no GitHub."}
 
 def update_url():
     return (CUSTOM.get("update_url") or UPDATE_MANIFEST_URL or "").strip()

@@ -355,6 +355,49 @@ class MaintenancePages:
             self.netfix_result = (msg, color); self.toast(msg, "ok" if ok else "warn")
         self._run_bg("netfix", "rede", work, done)
 
+    # ---------------------------------------------------------------- Sistema: bateria e velocidade do disco
+    def check_battery(self):
+        self._run_bg("battery", "sistema", read_battery, lambda r, e: setattr(self, "battery_result", r or {"ok": False, "batteries": [], "error": ""}))
+
+    def _build_battery_section(self, parent):
+        box, actions = self._section(parent, "check", "#123528", C["ok"], "Saúde da bateria",
+                                     "Para notebooks: quanto a bateria ainda guarda comparado com quando era nova, e quantos ciclos de carga já fez. Só lê.")
+        busy = self._flag("battery"); r = getattr(self, "battery_result", None)
+        self.btn(actions, "Lendo…" if busy else ("Verificar de novo" if r else "Verificar bateria"), "info", self.check_battery, big=True, disabled=busy).pack(side="left")
+        if busy or r is None: return
+        if not r["ok"]: self._note(box, r.get("error") or "O Windows não gerou o relatório da bateria. Tente de novo.", C["warn"]); return
+        if not r["batteries"]: self._note(box, "Este PC não tem bateria (é um computador de mesa). Nada para verificar aqui."); return
+        for b in r["batteries"]:
+            kind, label, why = battery_verdict(b["health"])
+            lines = [(why, C["dim"])]
+            if b["design"] and b["full"]:
+                lines.append((f"Guarda {b['full'] / 1000:.1f} Wh de {b['design'] / 1000:.1f} Wh originais ({b['health']}%)" +
+                              (f", {b['cycles']} ciclos de carga" if b["cycles"] else ""), None))
+            self._row(box, b["name"], lines, f"{label}" + (f" · {b['health']}%" if b["health"] is not None else ""), kind)
+
+    def test_disk_speed(self, root):
+        if self._flag("diskspeed"): return
+        if not messagebox.askyesno(APP, f"Testar a velocidade do disco {root[:2]}?\n\nO PC Turbo grava um arquivo temporário de 512 MB, lê de volta e apaga. "
+                                   "Leva de alguns segundos a meio minuto. Evite usar o disco pesado enquanto isso.", parent=self.root): return
+        self._speed_drive = root
+        def done(r, e):
+            self.disk_speed_result = dict(r or {"ok": False, "error": str(e) if e else "erro"}, drive=root)
+        self._run_bg("diskspeed", "sistema", lambda: disk_speed_test(root), done)
+
+    def _build_disk_speed_section(self, parent):
+        box, actions = self._section(parent, "disco", "#1B3350", C["blue"], "Velocidade do disco",
+                                     "Mede a leitura e a gravação de verdade, sem o cache do Windows: grava um arquivo temporário de 512 MB, lê de volta e apaga.")
+        busy = self._flag("diskspeed"); drives = fixed_drives() or ["C:\\"]
+        for root in drives[:6]:
+            label = ("Testando…" if busy and getattr(self, "_speed_drive", "") == root else f"Testar {root[:2]}")
+            self.btn(actions, label, "info", lambda r=root: self.test_disk_speed(r), big=True, disabled=busy).pack(side="left", padx=(0, 10))
+        if busy: self._note(box, "Gravando e lendo o arquivo de teste…"); return
+        r = getattr(self, "disk_speed_result", None)
+        if not r: return
+        if not r.get("ok"): self._note(box, f"Disco {r['drive'][:2]}: {r.get('error') or 'o teste não terminou.'}", C["warn"]); return
+        self._row(box, f"Disco {r['drive'][:2]}", [(f"Leitura {r['read']} MB/s, gravação {r['write']} MB/s ({r['size_mb']} MB testados)", None),
+                                                    (f"Leitura {speed_class(r['read'])}.", C["dim"])], "Medido", "ok")
+
     # ---------------------------------------------------------------- Perfis prontos (Otimizações)
     PROFILE_CHIPS = {"jogos": ("#123528", "ok"), "trabalho": ("#1B3350", "blue"), "pcfraco": ("#402A16", "warn")}
 
@@ -643,12 +686,14 @@ class MaintenancePages:
         def work():
             new = download_verified(st, os.path.dirname(exe))
             swap_exe(new, exe)
+            for key in (UNINSTALL_KEY, UNINSTALL_KEY + "_is1"):   # Configurações > Aplicativos mostra a versão nova
+                if run(["reg", "query", key], timeout=15)[0] == 0: reg_set(key, "DisplayVersion", "sz", st["version"])
             return True
         def done(ok, err):
             if not ok:
                 self.update_state = {"state": "error", "error": str(err)}; self.toast(f"A atualização não foi feita: {err}", "err"); return
             write_log(f"atualizado para {st['version']}")
-            try: subprocess.Popen([exe], close_fds=True)
+            try: relaunch(exe)
             finally: self.root.after(300, self.root.destroy)
         self._run_bg("upd_apply", "restauracao", work, done)
 
@@ -660,7 +705,7 @@ class MaintenancePages:
         ok, msg = install_app(desk, self.console)
         if not ok: messagebox.showwarning(APP, msg, parent=self.root); return
         if messagebox.askyesno(APP, msg + "\n\nAbrir a versão instalada agora? (esta janela fecha)", parent=self.root):
-            subprocess.Popen([os.path.join(INSTALL_DIR, EXE_NAME)], close_fds=True); self.root.after(300, self.root.destroy)
+            relaunch(os.path.join(INSTALL_DIR, EXE_NAME)); self.root.after(300, self.root.destroy)
         else:
             self._rerender("restauracao")
 

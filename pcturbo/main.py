@@ -60,7 +60,7 @@ def main():
         except Exception:
             try: ctypes.windll.user32.SetProcessDPIAware()
             except Exception: pass
-    if not acquire_single_instance():
+    if not acquire_single_instance(wait=15 if "--after-update" in sys.argv else 0):
         try: ctypes.windll.user32.MessageBoxW(None, f"O {APP} já está aberto.", APP, 0x40)
         except Exception: pass
         return

@@ -122,21 +122,77 @@ def winget_upgrade_cmd(pid):
     return ["winget", "upgrade", "--id", pid, "--exact", "--silent", "--accept-package-agreements",
             "--accept-source-agreements", "--disable-interactivity"]
 
-def run_winget_updates(items, log, progress=lambda i, n, it: None):
-    """Atualiza um por um, na ordem. Falha de um não para os outros. Devolve (atualizados, falhas)."""
+# Códigos de saída do winget (APPINSTALLER_CLI_ERROR_*) e do instalador do Windows, com a explicação para a tela.
+WINGET_FAIL = {
+    0x8A150101: "o programa está aberto; feche ele e tente de novo",
+    0x8A150103: "um arquivo do programa está em uso; feche o programa e tente de novo",
+    0x8A150102: "outra instalação estava em andamento; tente de novo daqui a pouco",
+    0x8A150104: "falta um componente de que o instalador precisa",
+    0x8A150105: "falta espaço no disco",
+    0x8A150106: "falta memória para instalar",
+    0x8A150107: "sem conexão com a internet",
+    0x8A150108: "o instalador falhou; veja no site do programa",
+    0x8A15010A: "o Windows precisa reiniciar antes de instalar",
+    0x8A15010C: "a instalação foi cancelada",
+    0x8A15010E: "a versão oferecida é mais antiga que a instalada",
+    0x8A15010F: "bloqueado por uma política do Windows (empresa)",
+    0x8A150011: "o arquivo baixado não confere com o esperado; tente mais tarde",
+    0x8A150014: "o winget não achou mais esse programa",
+    0x8A15002B: "o winget não tem atualização que sirva para essa instalação; atualize pelo próprio programa",
+    1602: "a instalação foi cancelada", 1603: "o instalador falhou", 1618: "outra instalação estava em andamento; tente de novo daqui a pouco",
+    0x80070652: "outra instalação estava em andamento; tente de novo daqui a pouco",
+}
+WINGET_OK = {0: False, 0x8A150109: True, 3010: True, 1641: True, 0x8A15010D: False}   # código: precisa reiniciar?
+WINGET_RETRY = {0x8A150102, 1618, 0x80070652}
+
+def winget_result(code, out=""):
+    """('ok', reiniciar?, '') ou ('falha', False, motivo em português). Aceita o código com ou sem sinal."""
+    if code == -2: return "falha", False, "demorou demais (mais de 30 minutos)"
+    if code == -1: return "falha", False, "o winget não abriu"
+    c = int(code) & 0xFFFFFFFF
+    if c in WINGET_OK: return "ok", WINGET_OK[c], ""
+    if c in WINGET_FAIL: return "falha", False, WINGET_FAIL[c]
+    last = clean_winget_line(out)
+    return "falha", False, f"código 0x{c:08X}" + (f": {last}" if last else "")
+
+def clean_winget_line(out):
+    """Última linha útil da saída do winget, sem barra de progresso nem animação."""
+    for line in reversed(str(out or "").replace("\r", "\n").splitlines()):
+        t = line.strip()
+        if not t or re.fullmatch(r"[-\\|/ █▒░\d.%KMGBkbs]+", t) or set(t) <= set("-\\|/ "): continue
+        return t[:160]
+    return ""
+
+def self_in_use(item):
+    """Python que está rodando o PC Turbo agora (quando aberto pelo .py): o instalador não consegue trocar
+    os arquivos em uso e a atualização falha (ou fecha o PC Turbo no meio). Pelo .exe não há esse problema."""
+    if getattr(sys, "frozen", False): return False
+    pid = str(item.get("id") or "")
+    return pid == f"Python.Python.{sys.version_info[0]}.{sys.version_info[1]}" or pid == "Python.Launcher"
+
+def run_winget_updates(items, log, progress=lambda i, n, it: None, wait=time.sleep):
+    """Atualiza um por um, na ordem. Falha de um não para os outros. Devolve (atualizados, falhas);
+    falhas = [(item, motivo)]. Itens atualizados que pedem reinício vêm com "reboot": True."""
     done, failed = [], []
     for i, it in enumerate(items, 1):
         progress(i, len(items), it)
+        if self_in_use(it):
+            why = "é o Python que está rodando o PC Turbo agora; feche o PC Turbo e atualize depois"
+            log(f"pulado      {it.get('name')}: {why}"); failed.append((it, why)); continue
         try: cmd = winget_upgrade_cmd(it.get("id"))
         except ValueError as ex:
             log(f"pulado      {it.get('name')}: {ex}"); failed.append((it, "ID inválido")); continue
         log(f"atualizando {it['name']} ({it.get('current')} para {it.get('available')})")
-        code, out = run(cmd, timeout=1800, encoding="utf-8")
-        if code == 0:
-            done.append(it); log(f"ok          {it['name']}")
+        for tentativa in (1, 2):
+            code, out = run(cmd, timeout=1800, encoding="utf-8")
+            if code >= 0 and (int(code) & 0xFFFFFFFF) in WINGET_RETRY and tentativa == 1:
+                log(f"aguardando  outra instalação terminar para tentar de novo: {it['name']}"); wait(30); continue
+            break
+        st, reboot, why = winget_result(code, out)
+        if st == "ok":
+            done.append(dict(it, reboot=reboot)); log(f"ok          {it['name']}" + (" (reinicie o PC para terminar)" if reboot else ""))
         else:
-            why = "demorou demais" if code == -2 else f"código {code}"
-            failed.append((it, why)); log(f"falhou      {it['name']}: {why}. {(out or '').strip().splitlines()[-1:] or ''}")
+            failed.append((it, why)); log(f"falhou      {it['name']}: {why}")
     return done, failed
 
 # Frases do SFC em inglês e português (o texto segue o idioma do Windows; o código de saída do SFC não é confiável).

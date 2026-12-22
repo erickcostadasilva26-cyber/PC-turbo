@@ -108,6 +108,20 @@ def self_test():
         return (calls == ["A.A", "B.B", "C.C"] and [d["id"] for d in done] == ["A.A", "C.C"]
                 and [f[0]["id"] for f in failed] == ["x y", "B.B"] and prog == [(1, 4), (2, 4), (3, 4), (4, 4)])
     check("winget: atualiza um por um, falha não para os outros", _update_loop)
+    check("winget: códigos de saída viram motivo em português", lambda: winget_result(0)[:2] == ("ok", False)
+          and winget_result(0x8A150109)[:2] == ("ok", True) and winget_result(0x8A150101 - 2**32)[2].startswith("o programa está aberto")
+          and winget_result(0x8A15002B)[0] == "falha" and winget_result(-2)[2].startswith("demorou")
+          and winget_result(5, "Baixando\n  ██████  50%\nInstalador falhou com 5\n")[2] == "código 0x00000005: Instalador falhou com 5")
+    def _retry_and_self():
+        calls, orig = [], _dg.run
+        seq = iter([(0x8A150102, "outra"), (0, "ok")])
+        _dg.run = lambda args, timeout=90, encoding=None, env=None: (calls.append(args[3]), next(seq))[1]
+        try:
+            py = {"name": "Python", "id": f"Python.Python.{sys.version_info[0]}.{sys.version_info[1]}"}
+            done, failed = run_winget_updates([py, {"name": "A", "id": "A.A"}], lambda *_: None, wait=lambda s: None)
+        finally: _dg.run = orig
+        return calls == ["A.A", "A.A"] and [d["id"] for d in done] == ["A.A"] and failed[0][0] is py and "PC Turbo" in failed[0][1]
+    check("winget: tenta de novo se outra instalação está rodando; não atualiza o próprio Python", _retry_and_self)
     # ---- Diagnóstico, programas, relatório, instalação e atualização ----
     _dev = problem_devices([{"name": "Placa X", "code": 28}, {"name": "Mouse", "code": 45}, {"name": "Placa X", "code": 28},
                             {"name": "Webcam", "code": 22}, {"name": "Áudio", "code": 0}, {"name": "Rede", "code": "14"}, {"name": None, "code": 99}])
@@ -168,6 +182,38 @@ def self_test():
           and match_uninstall_entry("Git", _reg)["icon"] == "g" and match_uninstall_entry("Gitkraken", _reg) is None and match_uninstall_entry("Zoom", _reg) is None)
     _apx = [{"name": "Fotos Microsoft", "full": "Microsoft.Windows.Photos_2026.1.0_x64__8wekyb3d8bbwe", "png": "p"},
             {"name": "Extensão da Imagem HEIF", "full": "Microsoft.HEIFImageExtension_1.2.70.0_x64__8wekyb3d8bbwe", "png": "h"}]
+    _bat = ('<?xml version="1.0"?><BatteryReport xmlns="http://schemas.microsoft.com/battery/2012"><Batteries><Battery>'
+            '<Id>DELL 7FHJH</Id><Manufacturer>SMP</Manufacturer><DesignCapacity>56000</DesignCapacity><FullChargeCapacity>39200</FullChargeCapacity>'
+            '<CycleCount>312</CycleCount></Battery></Batteries></BatteryReport>')
+    check("bateria: lê o relatório do powercfg e dá o veredito", lambda: parse_battery_report(_bat) == [{"name": "SMP DELL 7FHJH", "design": 56000, "full": 39200, "cycles": 312, "health": 70}]
+          and battery_verdict(70)[1] == "Desgastada" and battery_verdict(90)[0] == "ok" and battery_verdict(40)[0] == "err" and battery_verdict(None)[0] == "info"
+          and parse_battery_report('<BatteryReport xmlns="http://schemas.microsoft.com/battery/2012"><Batteries/></BatteryReport>') == []
+          and parse_battery_report("lixo") is None)
+    def _fit_ok():
+        calls = []
+        class _W:
+            def winfo_screenwidth(self): return 1366
+            def winfo_screenheight(self): return 768
+            def geometry(self, g): calls.append(g)
+            def minsize(self, a, b): calls.append((a, b))
+        class _R:
+            def winfo_rootx(self): return 0
+            def winfo_rooty(self): return 0
+            def winfo_width(self): return 1366
+            def winfo_height(self): return 728
+        class _S: root = _R()
+        App._fit_dialog(_S(), _W(), 860, 760, 720, 580)
+        return calls and calls[0].startswith("860x678+") and calls[1] == (720, 580)
+    check("atualização: manifesto da versão aponta para o .exe certo e passa na validação", lambda: (lambda m: validate_manifest(m)["url"].endswith("/v6.2.0/PC_Turbo_6.exe")
+          and m["sha256"] == hashlib.sha256(b"exe").hexdigest() and update_url().startswith("https://github.com/"))(build_manifest("6.2.0", b"exe")))
+    check("janelas: cabem na tela (768 px) e não chamam a si mesmas", _fit_ok)
+    check("velocidade do disco: tipo pela leitura e arquivo no disco certo", lambda: speed_class(3000).endswith("NVMe") and "SATA" in speed_class(520)
+          and "HD rápido" in speed_class(264) and "HD comum" in speed_class(100) and speed_class(0) == "" and speed_test_path("Z:\\").endswith(SPEED_FILE))
+    check("drivers: instala montando a lista (UpdateColl), não com .Updates.Add", lambda: "UpdateColl" in DRIVER_INSTALL_PS and ".Updates.Add(" not in DRIVER_INSTALL_PS)
+    check("drivers: lê o resultado da instalação", lambda: parse_driver_install("RESULTCODE=2;REBOOT=True")[:2] == ("ok", True)
+          and parse_driver_install("RESULTCODE=3;REBOOT=False")[0] == "ok" and parse_driver_install("RESULTCODE=4;REBOOT=False")[0] == "erro"
+          and parse_driver_install("NAO_ENCONTRADO")[0] == "naoachou" and parse_driver_install("ERRO=Acesso  negado")[2] == "Acesso negado"
+          and parse_driver_install(None)[0] == "erro")
     check("drivers: dispositivos iguais viram um cartão só", lambda: [(g["name"], g["count"]) for g in group_driver_updates([
         {"name": "Intel Processor", "av_ver": "1", "title": "T1"}, {"name": "Intel Processor", "av_ver": "1", "title": "T1"},
         {"name": "Rede", "av_ver": "2", "title": "T2"}, {"name": "Som", "av_ver": None, "title": None}])] == [("Intel Processor", 2), ("Rede", 1)])
@@ -428,9 +474,19 @@ def self_test():
     if SIM: check("F-10 sem leitura do Windows Update, o cache não é apagado", lambda: wu_busy() is True)
 
     # Parser de drivers e matching
-    sample='@@DEV@@[{"DeviceName":"NVIDIA GeForce","DeviceClass":"Display","Manufacturer":"NVIDIA","DriverVersion":"1"}]@@UPD@@[{"Title":"NVIDIA Display Driver 2.0","Ms":0}]'
-    check("driver parser", lambda: parse_driver_scan(sample)[0][0]["DeviceName"]=="NVIDIA GeForce")
-    check("driver matching", lambda: match_update(parse_driver_scan(sample)[0][0], parse_driver_scan(sample)[1]) is not None)
+    sample='@@DEV@@[{"Name":"Porta raiz PCI Express","Hw":["PCI\\\\VEN_8086&DEV_A114&REV_F1","PCI\\\\VEN_8086&DEV_A114"],"Ver":"10.1.1","Date":"2016-07-18","Cls":"SYSTEM"},{"Name":"Intel Processor","Hw":["ACPI\\\\GenuineIntel"],"Ver":"10.0"}]@@UPD@@[{"Title":"Intel - System - 10.1.2.86","Model":"Intel(R) PCI Express Root Port","Hw":"PCI\\\\VEN_8086&DEV_A114","Cls":"System","VerDate":"2018-08-25"}]'
+    check("driver parser", lambda: parse_driver_scan(sample)[0][0]["Name"]=="Porta raiz PCI Express")
+    check("driver: atualização liga ao aparelho certo pelo ID de hardware", lambda: [(x["name"], x["cur_ver"], x["av_ver"], x["count"], x["av_date"]) for x in build_driver_list(*parse_driver_scan(sample))[0]]
+          == [("Intel(R) PCI Express Root Port", "10.1.1", "10.1.2.86", 1, "25/08/2018")])
+    check("driver: aparelho Intel sem pacote próprio não ganha atualização", lambda: all(x["name"] != "Intel Processor" for x in build_driver_list(*parse_driver_scan(sample))[0]))
+    _dv = [{"Name": "Som", "Hw": ["HDAUDIO\\FUNC_01&VEN_10EC&DEV_0887&SUBSYS_1"], "Ver": "10.0.19041", "Date": "2023-10-18"},
+           {"Name": "Ponte", "Hw": ["PCI\\VEN_8086&DEV_591F&SUBSYS_8694&REV_05"], "Ver": "10.0", "Date": "2006-06-20"}]
+    _up = [{"Title": "Realtek - MEDIA - 6.0.1", "Model": "Realtek Audio", "Hw": "hdaudio\\func_01&ven_10ec&dev_0887&subsys_1", "VerDate": "2016-06-03"},
+           {"Title": "Intel - System - 10.1.1.38", "Model": "Host Bridge", "Hw": "pci\\ven_8086&dev_591f", "VerDate": "2016-10-03"},
+           {"Title": "Intel - Display - 24.20.100.6291", "Model": "HD 630", "Hw": "pci\\ven_8086&dev_5912", "VerDate": "2018-08-27"},
+           {"Title": "Intel - Display - 26.20.100.7528", "Model": "HD 630", "Hw": "pci\\ven_8086&dev_5912", "VerDate": "2019-11-13"}]
+    check("driver: esconde pacote mais antigo que o instalado e repetido; casa por prefixo do ID", lambda: (lambda r: (
+          [(x["name"], x["cur_ver"], x["av_ver"]) for x in r[0]] == [("HD 630", "—", "26.20.100.7528"), ("Host Bridge", "10.0", "10.1.1.38")] and r[1] == 2))(build_driver_list(_dv, _up)))
     check("driver parser inválido", lambda: parse_driver_scan("lixo") == ([],[]))
 
     # Parsers de energia com run simulado, sem tocar no Windows.

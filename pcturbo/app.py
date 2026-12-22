@@ -21,6 +21,10 @@ class App(MaintenancePages):
         "details": (C["raised"], C["secondary"], C["border"]),
         "danger": (C["risk"], "#FFFFFF", "#FF8078"),
         "danger_ghost": (C["raised"], C["risk"], C["border"]),
+        # Desligar serviço/inicialização: fundo vermelho escuro e texto claro, para achar o botão de bater o olho.
+        "disable": ("#4A1A22", "#FFB4AE", C["risk"]),
+        # Ação secundária com cor (ex.: "Mostrar os outros 20"): tom suave do destaque, sem competir com o botão principal.
+        "soft": ("#3D1825", "#FFFFFF", C["ember"]),
         "info": (C["raised"], C["text"], C["ember"]),   # ação secundária: neutra, a borda acende no destaque
         "ghost": (C["raised"], C["text"], C["border"]),
         # Botões de ação do painel principal: muito mais visíveis que o ghost comum.
@@ -402,6 +406,25 @@ class App(MaintenancePages):
         if disabled: b.set_enabled(False)
         return b
 
+    def _fit_dialog(self, w, width, height, minw=None, minh=None):
+        """Abre a janela centrada no PC Turbo, mas nunca maior que a tela nem para fora dela.
+        Em telas baixas (768 px) a janela de 760 px saía da tela e os botões do rodapé sumiam."""
+        try:
+            sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
+            width, height = min(width, sw - 40), min(height, sh - 90)   # 90 px: barra de tarefas e título
+            x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
+            y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
+            x, y = max(0, min(x, sw - width - 10)), max(0, min(y, sh - height - 60))
+            w.geometry(f"{width}x{height}+{x}+{y}")
+            if minw and minh: w.minsize(min(minw, width), min(minh, height))
+        except tk.TclError: pass
+
+    def _dock_footer(self, footer):
+        """Rodapé com os botões preso embaixo ANTES do resto: o pack reserva o espaço dele primeiro,
+        então a lista encolhe e rola, e Cancelar/Continuar continuam visíveis em qualquer tela."""
+        slaves = footer.master.pack_slaves()
+        footer.pack(fill="x", side="bottom", **({"before": slaves[0]} if slaves else {}))
+
     def ui(self, fn, *a):
         def _wrap():
             try: fn(*a)
@@ -726,7 +749,7 @@ class App(MaintenancePages):
         width, height = 720, 700
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
-        w.geometry(f"{width}x{height}+{x}+{y}"); w.minsize(620, 500)
+        self._fit_dialog(w, width, height, 620, 500)
         body = tk.Frame(w, bg=C["bg"]); body.pack(fill="both", expand=True, padx=26, pady=22)
         tk.Label(body, text="Pronto para acelerar", bg=C["bg"], fg=C["text"], font=(self.font, 18, "bold")).pack(anchor="w")
         tk.Label(body, text="Os ajustes abaixo podem ser desfeitos depois em Restauração. A limpeza de temporários apaga arquivos de vez (não vão para a Lixeira). Desmarque o que não quiser.",
@@ -793,7 +816,7 @@ class App(MaintenancePages):
         width,height=860,760
         x=self.root.winfo_rootx()+max(0,(self.root.winfo_width()-width)//2)
         y=self.root.winfo_rooty()+max(0,(self.root.winfo_height()-height)//2)
-        w.geometry(f'{width}x{height}+{x}+{y}'); w.minsize(720,580)
+        self._fit_dialog(w, width, height, 720, 580)
         head=tk.Frame(w,bg=C['bg']); head.pack(fill='x',padx=26,pady=(22,10))
         tk.Label(head,text='Verificação concluída',bg=C['bg'],fg=C['text'],font=(self.font,18,'bold')).pack(anchor='w')
         applied=sum(1 for task in self.tasks if task.state is True)
@@ -816,7 +839,7 @@ class App(MaintenancePages):
             pill_tag(top,tag,color,bg=C['surface']).pack(side='right',padx=(8,0))
             tk.Label(info,text=task.summary,bg=C['surface'],fg=C['dim'],font=(self.font,10),wraplength=720,justify='left').pack(anchor='w',pady=(4,0))
             tk.Label(info,text=' · '.join(task.details[:2]),bg=C['surface'],fg=C['faint'],font=(self.font,9),wraplength=720,justify='left').pack(anchor='w',pady=(5,0))
-        footer=tk.Frame(w,bg=C['sidebar'],height=66); footer.pack(fill='x',side='bottom'); footer.pack_propagate(False)
+        footer=tk.Frame(w,bg=C['sidebar'],height=66); self._dock_footer(footer); footer.pack_propagate(False)
         selected_label=tk.Label(footer,text='',bg=C['sidebar'],fg=C['dim'],font=(self.font,9,'bold'))
         selected_label.pack(side='left',padx=18)
         def refresh_count(*_):
@@ -866,7 +889,7 @@ class App(MaintenancePages):
         width,height=620,520
         x=self.root.winfo_rootx()+max(0,(self.root.winfo_width()-width)//2)
         y=self.root.winfo_rooty()+max(0,(self.root.winfo_height()-height)//2)
-        w.geometry(f'{width}x{height}+{x}+{y}'); w.minsize(560,440); w.grab_set()
+        self._fit_dialog(w, width, height, 560, 440); w.grab_set()
         scroll=Scrollable(w,C['bg']); scroll.pack(fill='both',expand=True); body=scroll.body
         tk.Label(body,text=label,bg=C['bg'],fg=C['text'],font=(self.font,18,'bold')).pack(anchor='w',padx=24,pady=(22,4))
         tk.Label(body,text=desc,bg=C['bg'],fg=C['dim'],font=(self.font,10),wraplength=560,justify='left').pack(anchor='w',padx=24,pady=(0,14))
@@ -880,7 +903,7 @@ class App(MaintenancePages):
             tk.Label(info,text=t.summary,bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=430,justify='left').pack(anchor='w',pady=(2,0))
         restore=tk.BooleanVar(value=(is_admin() and not SIM))
         tk.Checkbutton(body,text='Criar ponto de restauração antes',variable=restore,bg=C['bg'],fg=C['text'],activebackground=C['bg'],activeforeground=C['text'],selectcolor=C['raised'],bd=0,font=(self.font,9)).pack(anchor='w',padx=24,pady=(12,16))
-        footer=tk.Frame(w,bg=C['sidebar'],height=64); footer.pack(fill='x',side='bottom'); footer.pack_propagate(False)
+        footer=tk.Frame(w,bg=C['sidebar'],height=64); self._dock_footer(footer); footer.pack_propagate(False)
         def confirm():
             selected=[t for t,v in vars_ if v.get()]
             if not selected: messagebox.showinfo(APP,'Selecione pelo menos um ajuste.',parent=w); return
@@ -1343,7 +1366,7 @@ class App(MaintenancePages):
         width, height = 560, 420
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
-        w.geometry(f"{width}x{height}+{x}+{y}")
+        self._fit_dialog(w, width, height)
         body = tk.Frame(w, bg=C["bg"]); body.pack(fill="both", expand=True, padx=24, pady=22)
         tk.Label(body, text="Qual jogo você quer preparar?", bg=C["bg"], fg=C["text"], font=(self.font, 17, "bold")).pack(anchor="w")
         tk.Label(body, text="O PC Turbo reaplica o perfil seguro de prioridade e desempenho do executável escolhido. Nada é alterado sem sua confirmação.", bg=C["bg"], fg=C["dim"], font=(self.font, 9), wraplength=500, justify="left").pack(anchor="w", pady=(6, 14))
@@ -1351,7 +1374,7 @@ class App(MaintenancePages):
         for game in games:
             row = tk.Frame(body, bg=C["surface"]); row.pack(fill="x", pady=3)
             tk.Radiobutton(row, text=f"{game.get('name', 'Jogo')}  ·  {game.get('exe', '')}", variable=selected, value=game.get("path", ""), bg=C["surface"], fg=C["text"], activebackground=C["surface"], activeforeground=C["text"], selectcolor=C["raised"], anchor="w", font=(self.font, 10)).pack(fill="x", padx=10, pady=9)
-        footer = tk.Frame(w, bg=C["sidebar"], height=64); footer.pack(fill="x", side="bottom"); footer.pack_propagate(False)
+        footer = tk.Frame(w, bg=C["sidebar"], height=64); self._dock_footer(footer); footer.pack_propagate(False)
         def confirm():
             game = next((g for g in games if g.get("path", "") == selected.get()), None)
             if not game: return
@@ -1900,7 +1923,8 @@ class App(MaintenancePages):
     def page_group(self, group, title, subtitle):
         self.header(title, subtitle)
         if group == "limpeza": self._build_cleanup_section(self.page.body)
-        if group == "sistema": self._build_disk_section(self.page.body)
+        if group == "sistema":
+            self._build_disk_section(self.page.body); self._build_disk_speed_section(self.page.body); self._build_battery_section(self.page.body)
         if group == "limpeza": self._build_space_section(self.page.body); self._build_duplicates_section(self.page.body)
         if group == "rede": self._build_net_test_section(self.page.body); self._build_net_repair_section(self.page.body)
         tasks = [t for t in self.tasks if t.group == group]
@@ -1996,10 +2020,8 @@ class App(MaintenancePages):
             tk.Label(row, text=it["available"], bg=C["raised"], fg=C["ok"], font=("Consolas", 9, "bold"), width=16, anchor="e").pack(side="right")
             tk.Label(row, text=f"{it['current']}  →", bg=C["raised"], fg=C["faint"], font=("Consolas", 9), anchor="e").pack(side="right")
         if len(items) > 8:
-            more = tk.Label(box, text=("Mostrar menos" if show_all else f"Mostrar os outros {len(items) - 8}"), bg=C["surface"], fg=C["secondary"],
-                            font=(self.font, 9, "bold"), cursor="hand2")
-            more.pack(anchor="w", pady=(8, 0), padx=(46, 0))
-            more.bind("<Button-1>", lambda _e: (setattr(self, "_programs_show_all", not show_all), self._rerender("programas")))
+            self.btn(box, "Mostrar menos" if show_all else f"Mostrar os outros {len(items) - 8}", "soft",
+                     lambda: (setattr(self, "_programs_show_all", not show_all), self._rerender("programas"))).pack(anchor="w", pady=(10, 0), padx=(46, 0))
         tip = tk.Label(box, text="Marque os programas e clique em Atualizar selecionados, ou atualize todos de uma vez. Os programas podem fechar durante a atualização.",
                        bg=C["surface"], fg=C["faint"], font=(self.font, 8), justify="left")
         tip.pack(anchor="w", pady=(8, 0), padx=(46, 0)); self.fluid_wrap(tip, box, margin=60)
@@ -2028,10 +2050,14 @@ class App(MaintenancePages):
             try:
                 done, failed = run_winget_updates(items, self.console,
                     lambda i, n, it: self.set_status(f"Atualizando {i} de {n}: {it['name']}", int(100 * (i - 1) / n)))
-                if failed and done: msg, kind = f"{len(done)} atualizados; {len(failed)} não atualizaram. Veja o Registro.", "warn"
-                elif failed: msg, kind = f"Nenhum programa foi atualizado ({len(failed)} falharam). Veja o Registro.", "err"
+                reboot = any(d.get("reboot") for d in done)
+                if failed and done: msg, kind = f"{len(done)} atualizados; {len(failed)} não atualizaram.", "warn"
+                elif failed: msg, kind = f"Nenhum programa foi atualizado ({len(failed)} não atualizaram).", "err"
                 else: msg, kind = f"{len(done)} {'programa atualizado' if len(done) == 1 else 'programas atualizados'}.", "ok"
-                self.toast(msg, kind)
+                self.toast(msg + (" Reinicie o PC para terminar." if reboot else ""), kind)
+                if failed:   # o motivo de cada um, em português, em vez de só "veja o Registro"
+                    lines = "\n".join(f"• {it['name'][:50]}: {why}" for it, why in failed[:10]) + (f"\n… e mais {len(failed) - 10}" if len(failed) > 10 else "")
+                    self.ui(lambda: messagebox.showwarning(APP, f"{msg}\n\nO que não atualizou e por quê:\n{lines}", parent=self.root))
             except Exception as ex:
                 self.console(f"erro ao atualizar programas: {ex}"); self.toast("A atualização parou no meio. Veja o Registro.", "err")
             finally:
@@ -2233,7 +2259,7 @@ class App(MaintenancePages):
         self.btn(brow, "Detalhes", "details", lambda e=entry: self.show_service_details(e)).pack(side="left")
         if installed:
             if start == 4: self.btn(brow, "Reativar", "apply", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
-            else: self.btn(brow, "Desativar", "danger_ghost", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
+            else: self.btn(brow, "Desativar", "disable", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
 
     def toggle_service(self, name, label):
         if self.busy: return
@@ -2290,7 +2316,7 @@ class App(MaintenancePages):
         width, height = 820, 680
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
-        w.geometry(f"{width}x{height}+{x}+{y}")
+        self._fit_dialog(w, width, height)
         w.minsize(700, 560)
         w.grab_set()
 
@@ -2405,7 +2431,7 @@ class App(MaintenancePages):
                      justify="left").pack(anchor="w", pady=(3, 0))
 
         footer = tk.Frame(outer, bg=C["sidebar"], height=64)
-        footer.pack(fill="x", pady=(10, 0))
+        self._dock_footer(footer)
         footer.pack_propagate(False)
 
         count = tk.Label(footer, text="", bg=C["sidebar"], fg=C["dim"],
@@ -2570,7 +2596,7 @@ class App(MaintenancePages):
         brow = tk.Frame(inner, bg=C["raised"]); brow.pack(fill="x")
         self.btn(brow, "Detalhes", "details", lambda it=item: self.show_startup_details(it)).pack(side="left")
         if item["disabled"]: self.btn(brow, "Ativar", "apply", lambda it=item: self._toggle_startup(it)).pack(side="right")
-        else: self.btn(brow, "Desativar", "danger_ghost", lambda it=item: self._toggle_startup(it)).pack(side="right")
+        else: self.btn(brow, "Desativar", "disable", lambda it=item: self._toggle_startup(it)).pack(side="right")
 
     def _toggle_startup(self,item):
         if self.busy: return
@@ -2660,30 +2686,11 @@ class App(MaintenancePages):
         self.set_status("Pesquisando drivers…",30)
         def work():
             try:
-                script="""
-                $devs = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName -and $_.DeviceClass -match 'Display|Net|USB|Media|DiskDrive|System|Bluetooth|Mouse|Keyboard|Processor|Monitor|Ports|Image' } | Select-Object DeviceName, DeviceClass, DriverVersion, DriverDate, Manufacturer)
-                $devJson = ConvertTo-Json -InputObject @($devs) -Compress
-                $upJson = '[]'
-                try {
-                    $s = New-Object -ComObject Microsoft.Update.Session
-                    $sr = $s.CreateUpdateSearcher()
-                    $res = $sr.Search('IsInstalled=0 AND Type=''Driver''')
-                    $ups = @($res.Updates | ForEach-Object { [pscustomobject]@{ Title = $_.Title; Ms = [long]($_.LastDeploymentChangeTime.ToUniversalTime() - [datetime]'1970-01-01').TotalMilliseconds } })
-                    $upJson = ConvertTo-Json -InputObject $ups -Compress
-                } catch { }
-                '@@DEV@@' + $devJson + '@@UPD@@' + $upJson
-                """
-                code,out=ps(script,timeout=300)
+                code,out=ps(DRIVER_SCAN_PS,timeout=300)
                 if code!=0 and not out: raise RuntimeError("o Windows não retornou dados de drivers")
+                if "@@DEV@@" not in (out or ""): raise RuntimeError("resposta de diagnóstico de drivers inválida")
                 devs,ups=parse_driver_scan(out or "")
-                if not devs and "@@DEV@@" not in (out or ""): raise RuntimeError("resposta de diagnóstico de drivers inválida")
-                drivers=[]
-                for d in devs:
-                    up=match_update(d,ups); av_ver=av_date=title=None
-                    if up:
-                        title=up.get("Title"); av_ver=ver_from_title(title); av_date=fmt_ms_date(up.get("Ms"))
-                    drivers.append({"name":d.get("DeviceName") or "Dispositivo","cls":d.get("DeviceClass") or "System","manuf":d.get("Manufacturer") or "—","cur_ver":d.get("DriverVersion") or "—","cur_date":fmt_cim_date(d.get("DriverDate")),"av_ver":av_ver,"av_date":av_date,"title":title})
-                drivers.sort(key=lambda x:x["name"].lower()); self.drivers=drivers; self.set_status("Pronto.",0); self.ui(self._render_driver_grid)
+                self.drivers,self.drivers_hidden=build_driver_list(devs,ups); self.set_status("Pronto.",0); self.ui(self._render_driver_grid)
             except Exception as ex:
                 self.console(f"falha ao pesquisar drivers: {ex}"); self.toast("Não foi possível concluir a pesquisa de drivers.","warn")
             finally:
@@ -2701,6 +2708,11 @@ class App(MaintenancePages):
             tk.Label(head, text="Nenhum driver para atualizar: tudo em dia", bg=C["surface"], fg=C["ok"], font=(self.font, 11, "bold")).pack(side="left")
         try: self.update_all_btn.set_enabled(bool(pend))
         except tk.TclError: pass
+        hidden = getattr(self, "drivers_hidden", 0)
+        if hidden:
+            tk.Label(self.driver_grid_host, text=f"{hidden} {'pacote do Windows Update ficou' if hidden == 1 else 'pacotes do Windows Update ficaram'} de fora: "
+                     "são mais antigos que o driver já instalado, ou uma versão repetida do mesmo aparelho.",
+                     bg=C["surface"], fg=C["faint"], font=(self.font, 9), anchor="w", justify="left").pack(anchor="w", pady=(0, 8))
         if not pend:
             okbox = tk.Frame(self.driver_grid_host, bg=C["surface"]); okbox.pack(fill="x", pady=10)
             self.icon_chip(okbox, "check", "#123528", C["ok"]).pack(side="left", padx=(0, 12))
@@ -2721,7 +2733,8 @@ class App(MaintenancePages):
         chip.create_polygon(_round_pts(0, 0, 34, 34, 10), smooth=True, fill=ibg, outline="")
         draw_line_icon(chip, icon, 17, 17, ifg)
         chip.pack(side="left", padx=(0, 10))
-        tk.Label(top, text=d["name"], bg=C["raised"], fg=C["text"], font=(self.font, 10, "bold"), wraplength=160, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
+        nm = d["name"] if len(d["name"]) <= 48 else d["name"][:46] + "…"   # nomes de chipset Intel passam de 80 letras
+        tk.Label(top, text=nm, bg=C["raised"], fg=C["text"], font=(self.font, 10, "bold"), wraplength=160, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
         tk.Label(top, text="Atualizável", bg=C["raised"], fg=C["ok"], font=(self.font, 8, "bold")).pack(side="right")
         info = tk.Frame(inner, bg=C["raised"]); info.pack(fill="x", pady=(8, 0))
         if d.get("count", 1) > 1:
@@ -2762,28 +2775,16 @@ class App(MaintenancePages):
         if not self.console_visible: self.toggle_console()
         self.set_status(f"Instalando driver: {d['name']}…", 40)
         def work():
-            script = """
-            $s = New-Object -ComObject Microsoft.Update.Session
-            $sr = $s.CreateUpdateSearcher()
-            $r = $sr.Search("IsInstalled=0 AND Type='Driver'")
-            $u = $r.Updates | Where-Object { $_.Title -eq $env:PCT_TITLE } | Select-Object -First 1
-            if (-not $u) { "NAO_ENCONTRADO"; exit }
-            $dl = $s.CreateUpdateDownloader(); $dl.Updates.Add($u) | Out-Null
-            $dl.Download() | Out-Null
-            $in = $s.CreateUpdateInstaller(); $in.Updates.Add($u) | Out-Null
-            $ir = $in.Install()
-            "RESULTCODE=" + $ir.ResultCode
-            """
             try:
-                code,out=ps(script,timeout=600,env={"PCT_TITLE":d["title"]}); self.console(f"driver {d['name']}: {out}"); ok=(code==0 and "RESULTCODE=2" in(out or ""))
-                self.set_status("Pronto.",0)
-                if ok: self.toast(f"Driver {d['name']} atualizado! Reinicie o PC.","ok")
-                else: self.ui(lambda:messagebox.showwarning(APP,f"Não foi possível instalar agora.\n{(out or '')[:300]}",parent=self.root))
+                st, reboot, msg = install_driver_update(d["title"], self.console)
+                self.set_status("Pronto.", 0)
+                if st == "ok": self.toast(f"Driver {d['name']} atualizado." + (" Reinicie o PC para terminar." if reboot else ""), "ok")
+                else: self.ui(lambda: messagebox.showwarning(APP, f"Não foi possível instalar o driver agora.\n\n{msg}", parent=self.root))
                 self.ui(self.scan_drivers)
             except Exception as ex:
-                self.console(f"falha ao instalar driver: {ex}"); self.toast("Falha durante a instalação do driver.","warn")
+                self.console(f"falha ao instalar driver: {ex}"); self.toast("Falha durante a instalação do driver.", "warn")
             finally:
-                self.busy=False
+                self.busy = False
         threading.Thread(target=work, daemon=True).start()
 
     def update_all_drivers(self):
@@ -2799,28 +2800,15 @@ class App(MaintenancePages):
         self.busy=True
         if not self.console_visible: self.toggle_console()
         def work():
-            okc=failc=0
+            okc=failc=0; need_reboot=False
             try:
                 for idx,d in enumerate(pend,1):
                     self.set_status(f"Instalando {idx}/{len(pend)}: {d['name']}…",20+70*(idx-1)/max(1,len(pend)))
-                    script="""
-                    $s = New-Object -ComObject Microsoft.Update.Session
-                    $sr = $s.CreateUpdateSearcher()
-                    $r = $sr.Search("IsInstalled=0 AND Type='Driver'")
-                    $u = $r.Updates | Where-Object { $_.Title -eq $env:PCT_TITLE } | Select-Object -First 1
-                    if (-not $u) { "NAO_ENCONTRADO"; exit }
-                    $dl = $s.CreateUpdateDownloader(); $dl.Updates.Add($u) | Out-Null
-                    $dl.Download() | Out-Null
-                    $in = $s.CreateUpdateInstaller(); $in.Updates.Add($u) | Out-Null
-                    $ir = $in.Install()
-                    "RESULTCODE=" + $ir.ResultCode
-                    """
-                    code,out=ps(script,timeout=600,env={"PCT_TITLE":d.get("title") or ""})
-                    if code==0 and "RESULTCODE=2" in(out or ""): okc+=1
-                    else: failc+=1
-                    self.console(f"driver {d['name']}: {out}")
+                    st, reboot, msg = install_driver_update(d.get("title") or "", self.console)
+                    if st == "ok": okc += 1; need_reboot = need_reboot or reboot
+                    else: failc += 1
                 self.set_status("Pronto.",0)
-                self.toast(f"{okc} de {len(pend)} drivers instalados com sucesso."+(f" {failc} falharam." if failc else ""),"ok" if failc==0 and okc else "warn")
+                self.toast(f"{okc} de {len(pend)} drivers instalados."+(f" {failc} falharam (veja o Registro)." if failc else "")+(" Reinicie o PC para terminar." if need_reboot else ""),"ok" if failc==0 and okc else "warn")
                 self.ui(self.scan_drivers)
             except Exception as ex:
                 self.console(f"falha na atualização em lote: {ex}"); self.toast("A atualização de drivers foi interrompida por um erro.","warn")
@@ -2893,11 +2881,11 @@ class App(MaintenancePages):
         width, height = 760, 640
         x = self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2
         y = self.root.winfo_rooty() + max(10, (self.root.winfo_height() - height) // 2)
-        w.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
+        self._fit_dialog(w, width, height)
         w.minsize(620, 480); w.grab_set()
         scroll = Scrollable(w, C["detail"]); scroll.pack(fill="both", expand=True)
         footer = tk.Frame(w, bg=C["sidebar"], height=66)
-        footer.pack(fill="x", side="bottom"); footer.pack_propagate(False)
+        self._dock_footer(footer); footer.pack_propagate(False)
         return w, scroll.body, footer
 
     def _sec(self, parent, title, accent=None):
@@ -3020,7 +3008,7 @@ class App(MaintenancePages):
     def show_operation_result(self,title,results,before,after,action_id=None):
         w=tk.Toplevel(self.root); w.title('Resultado da operação'); w.configure(bg=C['bg']); w.transient(self.root)
         width,height=820,650; x=self.root.winfo_rootx()+max(0,(self.root.winfo_width()-width)//2); y=self.root.winfo_rooty()+max(0,(self.root.winfo_height()-height)//2)
-        w.geometry(f'{width}x{height}+{x}+{y}'); w.minsize(700,540)
+        self._fit_dialog(w, width, height, 700, 540)
         try:
             w.attributes('-alpha', 0.0)
             def reveal(alpha=0.0):
@@ -3089,7 +3077,7 @@ class App(MaintenancePages):
             tk.Label(sk.content,text='DEIXEI DE FORA, DE PROPÓSITO',bg=C['surface'],fg=C['text'],font=(self.font,9,'bold')).pack(anchor='w')
             for t_,why_ in skipped:
                 tk.Label(sk.content,text=f'• {t_.title}: {why_}',bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=720,justify='left').pack(anchor='w',pady=(4,0))
-        footer=tk.Frame(w,bg=C['raised'],highlightbackground=C['border'],highlightthickness=1,height=70); footer.pack(fill='x',side='bottom'); footer.pack_propagate(False)
+        footer=tk.Frame(w,bg=C['raised'],highlightbackground=C['border'],highlightthickness=1,height=70); self._dock_footer(footer); footer.pack_propagate(False)
         if action_id: self.btn(footer,'Ver histórico','ghost',lambda:(w.destroy(),self.show('restauracao')),big=True).pack(side='right',padx=12,pady=12)
         self.btn(footer,'Fechar','apply',w.destroy,big=True).pack(side='right',padx=6,pady=12)
         if action_id and title==ONE_CLICK_LABEL and okc: self.btn(footer,'Desfazer tudo','danger_ghost',lambda aid=action_id:(w.destroy(),self.undo_action(aid)),big=True).pack(side='left',padx=12,pady=12)

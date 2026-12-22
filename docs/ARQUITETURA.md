@@ -44,7 +44,7 @@ Para quem vai mexer no código. O que mudou em cada versão está no `CHANGELOG.
 - **Instalador:** o `Gerar EXE v6.bat` gera `dist_v6\PC_Turbo_Setup_<versão>.exe` a partir de `installer\PC_Turbo_v6.iss` (Inno Setup). Ele instala na mesma pasta descrita abaixo e registra em Configurações > Aplicativos (`PCTurbo_is1`).
 - **Instalar pelo programa:** o `PC_Turbo_6.exe` aberto de fora da pasta instalada oferece instalar (uma vez). Vai para `%LOCALAPPDATA%\Programs\PC Turbo`, cria o atalho no Menu Iniciar e registra em Configurações > Aplicativos (`HKCU\...\Uninstall\PCTurbo`). Não pede administrador.
 - **Desinstalar:** Configurações > Aplicativos chama `PC_Turbo_6.exe --uninstall`.
-- **Atualizar sozinho:** ligue preenchendo `UPDATE_MANIFEST_URL` em `updates.py` (ou `"update_url"` no `personalizacao.json`) com o endereço https de um JSON:
+- **Atualizar sozinho:** já ligado: `UPDATE_MANIFEST_URL` em `updates.py` aponta para o `atualizacao.json` da versão mais nova em Releases do GitHub. O `Gerar EXE v6.bat` gera esse arquivo (`tools/gerar_atualizacao.py`); o passo a passo está em `docs/PUBLICAR.md`. Para usar outro endereço, troque `UPDATE_MANIFEST_URL` (ou `"update_url"` no `personalizacao.json`) com o endereço https de um JSON:
   ```json
   {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<SHA-256 do .exe>", "notes": "O que mudou"}
   ```

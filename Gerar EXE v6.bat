@@ -18,6 +18,8 @@ if errorlevel 1 ( echo Os testes falharam. Nada foi gerado. Veja gerar_exe_log.t
 ) >> gerar_exe_log.txt 2>&1
 if not exist "dist_v6\PC_Turbo_6.exe" ( echo O build falhou. Veja gerar_exe_log.txt & pause & exit /b 1 )
 echo Pronto: dist_v6\PC_Turbo_6.exe
+%PY% tools\gerar_atualizacao.py >> gerar_exe_log.txt 2>&1
+if exist "dist_v6\atualizacao.json" ( echo Pronto: dist_v6\atualizacao.json ) else ( echo O atualizacao.json nao foi gerado. Veja gerar_exe_log.txt )
 
 rem ---- Instalador (Inno Setup 6, gratuito). Sem ele, instala uma vez so para este usuario pelo winget.
 echo Gerando o instalador...

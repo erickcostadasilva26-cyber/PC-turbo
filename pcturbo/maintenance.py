@@ -149,6 +149,58 @@ $in = $s.CreateUpdateInstaller(); $in.Updates = $col; $res = $in.Install()
 for ($i = 0; $i -lt $col.Count; $i++) { "ITEM=" + $res.GetUpdateResult($i).ResultCode + "|" + $col.Item($i).Title }
 """
 
+# Lê as atualizações de driver do Windows Update (com o ID de hardware de cada pacote) e os aparelhos do PC
+# (IDs de hardware, versão e data do driver instalado). Só lê.
+DRIVER_SCAN_PS = r"""
+$drv = @{}
+Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | ForEach-Object { if ($_.DeviceID) { $drv[[string]$_.DeviceID] = $_ } }
+$devs = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID } | ForEach-Object {
+  $s = $drv[[string]$_.DeviceID]
+  [pscustomobject]@{ Name = [string]$_.Name; Hw = @($_.HardwareID); Ver = [string]$s.DriverVersion; Cls = [string]$s.DeviceClass;
+                     Date = $(if ($s.DriverDate) { $s.DriverDate.ToString('yyyy-MM-dd') } else { '' }) } })
+$ups = @()
+try {
+  $res = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search("IsInstalled=0 AND Type='Driver'")
+  $ups = @($res.Updates | ForEach-Object { [pscustomobject]@{ Title = [string]$_.Title; Model = [string]$_.DriverModel; Hw = [string]$_.DriverHardwareID;
+    Cls = [string]$_.DriverClass; Manuf = [string]$_.DriverManufacturer;
+    VerDate = $(if ($_.DriverVerDate) { ([datetime]$_.DriverVerDate).ToString('yyyy-MM-dd') } else { '' });
+    Ms = [long]($_.LastDeploymentChangeTime.ToUniversalTime() - [datetime]'1970-01-01').TotalMilliseconds } })
+} catch { }
+'@@DEV@@' + (ConvertTo-Json -InputObject $devs -Compress -Depth 3) + '@@UPD@@' + (ConvertTo-Json -InputObject $ups -Compress)
+"""
+
+# Instala UM driver do Windows Update pelo título. Downloader/Installer.Updates começam vazios (nulos):
+# é preciso montar uma UpdateColl e atribuir. Antes o script chamava .Updates.Add e falhava (0x80240004).
+DRIVER_INSTALL_PS = r"""
+$ErrorActionPreference = 'Stop'
+try {
+  $s = New-Object -ComObject Microsoft.Update.Session
+  $r = $s.CreateUpdateSearcher().Search("IsInstalled=0 AND Type='Driver'")
+  $u = $r.Updates | Where-Object { $_.Title -eq $env:PCT_TITLE } | Select-Object -First 1
+  if (-not $u) { "NAO_ENCONTRADO"; exit }
+  if (-not $u.EulaAccepted) { $u.AcceptEula() }
+  $col = New-Object -ComObject Microsoft.Update.UpdateColl; $col.Add($u) | Out-Null
+  $dl = $s.CreateUpdateDownloader(); $dl.Updates = $col; $dl.Download() | Out-Null
+  $in = $s.CreateUpdateInstaller(); $in.Updates = $col; $ir = $in.Install()
+  "RESULTCODE=" + $ir.ResultCode + ";REBOOT=" + $ir.RebootRequired
+} catch { "ERRO=" + $_.Exception.Message }
+"""
+
+def parse_driver_install(out):
+    """('ok'|'naoachou'|'erro', reiniciar?, mensagem). ResultCode do Windows Update: 2 = ok, 3 = ok com avisos."""
+    text = out or ""
+    if "NAO_ENCONTRADO" in text: return "naoachou", False, "O Windows Update não oferece mais essa atualização (talvez já tenha sido instalada)."
+    m = re.search(r"RESULTCODE=(\d+);REBOOT=(\w+)", text)
+    if m and m.group(1) in ("2", "3"): return "ok", m.group(2).lower() == "true", ""
+    e = re.search(r"ERRO=(.*)", text)
+    if e: return "erro", False, " ".join(e.group(1).split())[:200]
+    return "erro", False, (f"O Windows Update terminou com o código {m.group(1)}." if m else "O Windows Update não respondeu.")
+
+def install_driver_update(title, log):
+    code, out = ps(DRIVER_INSTALL_PS, timeout=900, env={"PCT_TITLE": title})
+    log(f"driver {title[:80]}: {(out or '').strip()[-300:]}")
+    return parse_driver_install(out)
+
 def read_windows_updates():
     ok, rows = _ps_json_list(WU_SEARCH_PS, timeout=600)
     items = [{"title": str(r.get("title") or ""), "kb": str(r.get("kb") or ""), "mb": int(r.get("mb") or 0),
@@ -426,6 +478,122 @@ def fix_print_queue(log):
     code, out = ps(PRINT_FIX_PS, timeout=120)
     log(f"Destravar impressão: {(out or '').strip()[-200:]}")
     return parse_print_fix(out)
+
+
+# --------------------------------------------------------------------------
+# Saúde da bateria (notebooks) — powercfg /batteryreport, só leitura
+# --------------------------------------------------------------------------
+def parse_battery_report(xml_text):
+    """Baterias do relatório XML do powercfg: [{'name', 'design', 'full', 'cycles', 'health'}] (mWh e %)."""
+    import xml.etree.ElementTree as ET
+    try: root = ET.fromstring(xml_text)
+    except ET.ParseError: return None
+    out = []
+    for el in root.iter():
+        if el.tag.split("}")[-1] != "Battery": continue
+        val = {c.tag.split("}")[-1]: (c.text or "").strip() for c in el}
+        num = lambda k: int(val[k]) if val.get(k, "").isdigit() else 0
+        design, full = num("DesignCapacity"), num("FullChargeCapacity")
+        name = " ".join(x for x in (val.get("Manufacturer"), val.get("Id")) if x) or "Bateria"
+        out.append({"name": name, "design": design, "full": full, "cycles": num("CycleCount"),
+                    "health": round(100 * full / design) if design and full else None})
+    return out
+
+def battery_verdict(health):
+    if health is None: return "info", "Sem leitura", "O Windows não informou a capacidade desta bateria."
+    if health >= 80: return "ok", "Boa", "A bateria guarda quase toda a carga de quando era nova."
+    if health >= 60: return "warn", "Desgastada", "Dura menos que quando era nova. Ainda dá para usar, mas a autonomia caiu."
+    return "err", "Fraca", "Guarda bem menos carga que o original. Vale pensar em trocar a bateria."
+
+def read_battery():
+    """{'ok', 'batteries', 'error'}. Lista vazia = PC sem bateria (desktop). Em PC sem bateria o powercfg
+    nem gera o relatório, então primeiro pergunta ao Windows se existe bateria (Win32_Battery, sem administrador)."""
+    code, out = ps("@(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue).Count", timeout=30)
+    if code == 0 and (out or "").strip().splitlines()[-1:] == ["0"]: return {"ok": True, "batteries": [], "error": ""}
+    path = os.path.join(tempfile.gettempdir(), f"pcturbo_bateria_{os.getpid()}.xml")
+    try:
+        code, out = run(["powercfg", "/batteryreport", "/xml", "/output", path], timeout=60)
+        if not os.path.isfile(path):
+            why = "Abra o PC Turbo como administrador para ler a bateria." if not is_admin() else "O Windows não gerou o relatório da bateria."
+            return {"ok": False, "batteries": [], "error": why}
+        with open(path, encoding="utf-8", errors="replace") as f: bats = parse_battery_report(f.read())
+        return {"ok": bats is not None, "batteries": bats or [], "error": "" if bats is not None else "O relatório da bateria veio ilegível."}
+    finally:
+        try: os.remove(path)
+        except OSError: pass
+
+# --------------------------------------------------------------------------
+# Velocidade do disco — grava e lê um arquivo temporário sem o cache do Windows
+# --------------------------------------------------------------------------
+SPEED_FILE = "pcturbo_teste_velocidade.tmp"
+
+def fixed_drives():
+    """Letras dos discos fixos do PC (C:\\, D:\\...). Pen drive, rede e CD ficam de fora."""
+    if not IS_WIN: return []
+    k32 = ctypes.windll.kernel32; mask = k32.GetLogicalDrives(); out = []
+    for i in range(26):
+        if mask & (1 << i):
+            root = f"{chr(65 + i)}:\\"
+            if k32.GetDriveTypeW(root) == 3: out.append(root)   # DRIVE_FIXED
+    return out
+
+def speed_test_path(root):
+    """Arquivo do teste: na pasta temporária quando ela fica nesse disco; senão na raiz dele."""
+    tmp = tempfile.gettempdir()
+    base = tmp if os.path.splitdrive(tmp)[0].upper() == os.path.splitdrive(root)[0].upper() else root
+    return os.path.join(base, SPEED_FILE)
+
+def speed_class(read_mbs):
+    """Que tipo de disco a velocidade de leitura sequencial lembra."""
+    if not read_mbs: return ""
+    if read_mbs >= 1500: return "rápido como um SSD NVMe"
+    if read_mbs >= 350: return "na faixa de um SSD SATA"
+    if read_mbs >= 150: return "na faixa de um SSD SATA simples ou de um HD rápido"   # as duas faixas se encontram aqui
+    if read_mbs >= 60: return "na faixa de um HD comum"
+    return "lento, abaixo de um HD comum"
+
+def disk_speed_test(root, size_mb=512, clock=time.perf_counter):
+    """{'ok', 'write', 'read', 'error'} em MB/s. Grava size_mb em blocos de 4 MB direto no disco
+    (FILE_FLAG_NO_BUFFERING + WRITE_THROUGH: o cache do Windows não infla o número), lê de volta e apaga.
+    Dados aleatórios, para SSD que comprime dados não parecer mais rápido do que é."""
+    if not IS_WIN: return {"ok": False, "error": "Só funciona no Windows."}
+    from ctypes import wintypes as W
+    k32 = ctypes.windll.kernel32; H = ctypes.c_void_p
+    k32.CreateFileW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, H, W.DWORD, W.DWORD, H]; k32.CreateFileW.restype = H
+    k32.WriteFile.argtypes = [H, H, W.DWORD, ctypes.POINTER(W.DWORD), H]; k32.ReadFile.argtypes = [H, H, W.DWORD, ctypes.POINTER(W.DWORD), H]
+    k32.CloseHandle.argtypes = [H]; k32.FlushFileBuffers.argtypes = [H]
+    k32.VirtualAlloc.argtypes = [H, ctypes.c_size_t, W.DWORD, W.DWORD]; k32.VirtualAlloc.restype = H
+    k32.VirtualFree.argtypes = [H, ctypes.c_size_t, W.DWORD]
+    path = speed_test_path(root); chunk = 4 * 1024 * 1024; n = max(1, size_mb * 1024 * 1024 // chunk)
+    try:
+        if shutil.disk_usage(root).free < n * chunk * 3: return {"ok": False, "error": "Pouco espaço livre nesse disco para o teste."}
+    except OSError as ex: return {"ok": False, "error": f"Não deu para ler o disco: {ex}"}
+    buf = k32.VirtualAlloc(None, chunk, 0x3000, 0x04)   # alinhado à página, exigência do NO_BUFFERING
+    if not buf: return {"ok": False, "error": "Sem memória para o teste."}
+    INVALID = H(-1).value; done = W.DWORD(0); h = None
+    try:
+        ctypes.memmove(buf, os.urandom(chunk), chunk)
+        h = k32.CreateFileW(path, 0x40000000, 0, None, 2, 0x20000000 | 0x80000000, None)   # GENERIC_WRITE, CREATE_ALWAYS
+        if not h or h == INVALID: return {"ok": False, "error": "Sem permissão para gravar nesse disco (abra o PC Turbo como administrador)."}
+        t0 = clock()
+        for _ in range(n):
+            if not k32.WriteFile(h, buf, chunk, ctypes.byref(done), None) or done.value != chunk:
+                return {"ok": False, "error": "A gravação parou no meio (disco cheio ou com erro)."}
+        k32.FlushFileBuffers(h); w_secs = clock() - t0
+        k32.CloseHandle(h); h = None
+        h = k32.CreateFileW(path, 0x80000000, 0, None, 3, 0x20000000 | 0x08000000, None)   # GENERIC_READ, OPEN_EXISTING, sequencial
+        if not h or h == INVALID: return {"ok": False, "error": "Não deu para ler o arquivo do teste."}
+        t0 = clock()
+        for _ in range(n):
+            if not k32.ReadFile(h, buf, chunk, ctypes.byref(done), None) or done.value == 0: break
+        r_secs = clock() - t0
+        mb = n * chunk / 1024 / 1024
+        return {"ok": True, "write": round(mb / max(w_secs, 1e-6)), "read": round(mb / max(r_secs, 1e-6)), "size_mb": int(mb), "error": ""}
+    finally:
+        if h and h != INVALID: k32.CloseHandle(h)
+        k32.VirtualFree(buf, 0, 0x8000)   # MEM_RELEASE
+        try: os.remove(path)
+        except OSError: pass
 
 
 # Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.

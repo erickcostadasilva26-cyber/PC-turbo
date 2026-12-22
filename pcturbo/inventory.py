@@ -123,15 +123,6 @@ def driver_kind(d):
     for key, colors, words, classes in DRIVER_KINDS:
         if cls in classes: return (key,) + colors
     return ("drivers",) + _GRAY
-VENDOR_LIST = ["NVIDIA", "AMD", "Intel", "Realtek", "Qualcomm", "Broadcom", "Logitech", "Razer", "SteelSeries", "Corsair", "HyperX", "Kingston", "Samsung", "Crucial", "Western Digital", "Seagate", "TP-Link", "D-Link", "ASUS", "Gigabyte", "MSI", "Creative", "Elgato", "Microsoft", "Synaptics", "ELAN", "Killer", "Marvell", "Via"]
-CLASS_KEY = {
-    "Display": ["Display", "Video", "Graphics", "GeForce", "Radeon"],
-    "Net": ["Network", "Net", "Wi-Fi", "Wireless", "Ethernet", "LAN"],
-    "USB": ["USB"], "Media": ["Audio", "Sound", "Media"], "AudioEndpoint": ["Audio", "Sound"],
-    "DiskDrive": ["Disk", "Storage", "NVMe", "SATA", "SSD"], "System": ["System", "Chipset", "INF"],
-    "Bluetooth": ["Bluetooth"], "Mouse": ["Mouse"], "Keyboard": ["Keyboard"],
-    "Processor": ["Processor", "CPU"], "Monitor": ["Monitor"], "Ports": ["Ports", "Serial"], "Image": ["Camera", "Imaging"],
-}
 
 # Palavras que as pessoas usam para chegar em cada tela (além do nome dela).
 PAGE_SYNONYMS = {
@@ -176,6 +167,8 @@ def build_search_items(tasks, services):
             ("limpeza", "O que ocupa espaço", "Limpeza", "disco", "espaco cheio pasta grande arquivo grande"),
             ("limpeza", "Arquivos duplicados", "Limpeza", "busca", "duplicado repetido copia igual"),
             ("diagnostico", "Impressão travada", "Diagnóstico", "impressora", "impressora fila travada imprimir spooler documento preso"),
+            ("sistema", "Saúde da bateria", "Sistema", "check", "bateria notebook carga autonomia ciclos desgaste capacidade"),
+            ("sistema", "Velocidade do disco", "Sistema", "disco", "velocidade disco leitura gravacao ssd hd benchmark rapido lento mb/s"),
             ("rede", "Testar a conexão", "Rede", "wifi", "velocidade internet ping perda pacotes lag teste speedtest dns"),
             ("rede", "Reparar a rede", "Rede", "rede", "internet parou sem internet winsock tcp ip dns resetar consertar"),
             ("desempenho", "Perfis prontos", "Otimizações", "desempenho", "perfil jogos trabalho pc fraco lento conjunto"),
@@ -242,8 +235,8 @@ def group_driver_updates(drivers):
     for d in drivers:
         if not d.get("av_ver"): continue
         key = d.get("title") or ("nome", d.get("name"))
-        if key in by_title: by_title[key]["count"] += 1; continue
-        g = dict(d, count=1); by_title[key] = g; out.append(g)
+        if key in by_title: by_title[key]["count"] += d.get("count", 1); continue
+        g = dict(d, count=d.get("count", 1)); by_title[key] = g; out.append(g)
     return out
 
 def parse_driver_scan(out):
@@ -259,21 +252,40 @@ def parse_driver_scan(out):
         except Exception: ups = []
     return devs, ups
 
-def match_update(dev, updates):
-    text = ((dev.get("DeviceName") or "") + " " + (dev.get("Manufacturer") or "")).lower()
-    vendor = next((v.lower() for v in VENDOR_LIST if v.lower() in text), None)
-    keys = [k.lower() for k in CLASS_KEY.get(dev.get("DeviceClass") or "", [])]
-    for u in updates:
-        tl = (u.get("Title") or "").lower()
-        if vendor and vendor in tl and keys and any(k in tl for k in keys): return u
-    for u in updates:
-        tl = (u.get("Title") or "").lower()
-        if vendor and vendor in tl: return u
-    return None
+def build_driver_list(devs, ups):
+    """(itens, escondidos). Um item por atualização de driver que o Windows Update oferece (a fonte da verdade),
+    ligada ao aparelho pelo ID de hardware do próprio pacote (DriverHardwareID, igual ou prefixo de um ID do aparelho).
+    Antes o programa casava pelo nome do fabricante: qualquer aparelho Intel ganhava qualquer atualização Intel.
+    Ficam de fora (contados em "escondidos") os pacotes com data mais antiga que o driver instalado; e, se houver
+    vários para o mesmo aparelho, só o mais novo aparece."""
+    devlist = [(d, [str(h).lower() for h in ([d.get("Hw")] if isinstance(d.get("Hw"), str) else (d.get("Hw") or [])) if h]) for d in devs]
+    def matches(hw):
+        if not hw: return []
+        return [d for d, hws in devlist if any(h == hw or h.startswith(hw + "&") for h in hws)]
+    best, hidden = {}, 0
+    for u in ups:
+        title = str(u.get("Title") or "")
+        if not title: continue
+        found = matches(str(u.get("Hw") or "").lower())
+        dev = found[0] if found else {}
+        new_date, cur_date = str(u.get("VerDate") or "")[:10], str(dev.get("Date") or "")[:10]
+        if new_date and cur_date and new_date <= cur_date: hidden += 1; continue   # datas ISO: comparação de texto vale
+        item = {"name": str(u.get("Model") or dev.get("Name") or title), "cls": str(u.get("Cls") or dev.get("Cls") or "System"),
+                "manuf": str(u.get("Manuf") or "—"), "cur_ver": str(dev.get("Ver") or ("sem driver" if found else "—")), "cur_date": fmt_cim_date(dev.get("Date")),
+                "av_ver": ver_from_title(title), "av_date": fmt_cim_date(new_date) if new_date else fmt_ms_date(u.get("Ms")),
+                "title": title, "count": max(1, len(found)), "_date": new_date}
+        key = (str(u.get("Model") or title).lower(), str(u.get("Hw") or "").lower())
+        if key in best:
+            hidden += 1
+            if item["_date"] <= best[key]["_date"]: continue
+        best[key] = item
+    out = sorted(best.values(), key=lambda x: x["name"].lower())
+    for x in out: x.pop("_date", None)
+    return out, hidden
 
 def ver_from_title(title):
     m = re.search(r"(\d+\.\d+(?:\.\d+){1,3})", title or "")
-    return m.group(1) if m else "Versão mais recente"
+    return m.group(1) if m else "nova (veja a data)"   # o título nem sempre traz o número da versão
 
 
 # Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.

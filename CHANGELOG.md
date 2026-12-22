@@ -12,6 +12,8 @@
 - **Rede**: Testar a conexão (roteador, internet, perda de pacotes, DNS e download) e Reparar a rede (Winsock, TCP/IP e DNS).
 - **Impressão travada** (Diagnóstico): mostra a fila de cada impressora e destrava a fila presa.
 - **Perfis prontos** (Otimizações): Jogos, Trabalho e PC fraco, com revisão antes de aplicar.
+- **Saúde da bateria** (Sistema): capacidade atual x original e ciclos de carga, para notebooks.
+- **Velocidade do disco** (Sistema): leitura e gravação de verdade, sem o cache do Windows, em cada disco fixo.
 - **O .exe sempre abre como Administrador**: o Windows pede a permissão ao abrir.
 - **Instalador** `PC_Turbo_Setup_<versão>.exe` (Inno Setup), gerado junto pelo Gerar EXE v6.bat: instala para o usuário atual, atalho no Menu Iniciar (e na Área de Trabalho, se quiser) e desinstalar por Configurações > Aplicativos.
 - **Teclado**: Tab chega no menu, na busca, nos botões, nas caixinhas e nos cartões; Enter ou Espaço acionam; a página rola até o item.
@@ -19,7 +21,7 @@
 - **Diagnóstico** (tela nova): dispositivos com problema, proteção contra vírus (Microsoft Defender, com verificação rápida e atualizar definições), atualizações do Windows para escolher e instalar, relatório do PC em HTML e pacote de suporte.
 - **Programas** (tela nova): programas desatualizados, instalar e desinstalar pelo winget, e backup antes de formatar (programas, Wi-Fi, impressoras e unidades de rede).
 - **Limpeza:** o que ocupa espaço na sua pasta e arquivos duplicados (as cópias vão para a Lixeira; uma de cada grupo sempre fica).
-- **Atualização automática** pronta: falta só o endereço onde as versões ficam publicadas (ver `docs/ARQUITETURA.md`).
+- **Atualização automática** ligada às Releases do GitHub: o `Gerar EXE v6.bat` gera o `atualizacao.json` e o programa instalado se atualiza sozinho (ver `docs/PUBLICAR.md`).
 
 **Visual**
 - Um destaque só: o vermelho do Acelerar (o roxo saiu do menu e dos realces).
@@ -38,8 +40,12 @@
 - A tela voltava para o topo e piscava quando um resultado chegava (Verificar, Procurar, caixinhas).
 - Com a janela baixa, os últimos itens do menu sumiam; agora os itens encolhem para caber.
 - O teste de velocidade falhava com erro 403 e não usava o proxy e os certificados do Windows.
-- Vários dispositivos iguais (ex.: "Intel Processor") apareciam repetidos em Drivers; agora é um cartão só.
+- Drivers: a lista ligava atualizações a aparelhos pelo nome do fabricante (o "Intel Processor" recebia o pacote do chipset e voltava depois de instalado). Agora cada atualização do Windows Update aparece uma vez, ligada ao aparelho pelo ID de hardware, sem pacotes mais antigos que o driver instalado.
+- Drivers: instalar dava erro 0x80240004 (a lista de atualizações não era montada).
 - Nomes muito longos em Inicialização quebravam em três linhas.
+- Em telas mais baixas, as janelas (como Verificação concluída) saíam da tela e os botões Cancelar/Continuar sumiam.
+- Atualizar programas: o motivo de cada falha aparece em português; tenta de novo quando outra instalação está rodando; não tenta atualizar o Python que está rodando o PC Turbo.
+- Botão Desativar (Serviços e Inicialização) e "Mostrar os outros" (Programas) agora têm cor.
 
 **Por dentro**
 - O código saiu de um arquivo só (7.400 linhas) para o pacote `pcturbo/`, um módulo por assunto. Mapa em `docs/ARQUITETURA.md`.
