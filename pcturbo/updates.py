@@ -131,8 +131,8 @@ def winget_installed():
     items.sort(key=lambda it: it["name"].lower())
     return {"ok": bool(items) or code == 0, "items": items}
 
-def winget_install_cmd(pid):
-    return ["winget", "install", "--id", _clean_id(pid), "--exact", "--silent", "--accept-package-agreements",
+def winget_install_cmd(pid, source=None):
+    return ["winget", "install", "--id", _clean_id(pid), "--exact", *source_args(source), "--silent", "--accept-package-agreements",
             "--accept-source-agreements", "--disable-interactivity"]
 
 def winget_uninstall_cmd(pid):

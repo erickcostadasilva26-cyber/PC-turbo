@@ -108,6 +108,9 @@ def self_test():
         return (calls == ["A.A", "B.B", "C.C"] and [d["id"] for d in done] == ["A.A", "C.C"]
                 and [f[0]["id"] for f in failed] == ["x y", "B.B"] and prog == [(1, 4), (2, 4), (3, 4), (4, 4)])
     check("winget: atualiza um por um, falha não para os outros", _update_loop)
+    check("winget: usa a origem mostrada (evita a Store e o erro 0x8A15005E)", lambda: winget_upgrade_cmd("CPUID.CPU-Z", "winget")[4:7] == ["--exact", "--source", "winget"]
+          and "--source" not in winget_upgrade_cmd("CPUID.CPU-Z", "") and "--source" not in winget_upgrade_cmd("X.Y", "estranho; rm")
+          and winget_install_cmd("VideoLAN.VLC", "msstore")[5:7] == ["--source", "msstore"] and "Store" in winget_result(0x8A15005E)[2])
     check("winget: códigos de saída viram motivo em português", lambda: winget_result(0)[:2] == ("ok", False)
           and winget_result(0x8A150109)[:2] == ("ok", True) and winget_result(0x8A150101 - 2**32)[2].startswith("o programa está aberto")
           and winget_result(0x8A15002B)[0] == "falha" and winget_result(-2)[2].startswith("demorou")

@@ -116,10 +116,17 @@ def read_winget_upgrades():
 
 WINGET_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}")
 
-def winget_upgrade_cmd(pid):
+def source_args(source):
+    """--source da origem que o próprio winget mostrou. Sem ela, o winget consulta também a Microsoft Store (msstore),
+    que tem certificado fixo: em PC com antivírus/proxy que inspeciona HTTPS, isso falha (0x8A15005E) mesmo
+    para programa que nem vem da Store."""
+    s = str(source or "").strip().lower()
+    return ["--source", s] if s in ("winget", "msstore") else []
+
+def winget_upgrade_cmd(pid, source=None):
     """Comando para atualizar UM programa pelo ID exato. O ID vem da tabela do winget; mesmo assim só passa se tiver o formato de ID."""
     if not WINGET_ID_RE.fullmatch(str(pid or "")): raise ValueError(f"ID inválido: {pid!r}")
-    return ["winget", "upgrade", "--id", pid, "--exact", "--silent", "--accept-package-agreements",
+    return ["winget", "upgrade", "--id", pid, "--exact", *source_args(source), "--silent", "--accept-package-agreements",
             "--accept-source-agreements", "--disable-interactivity"]
 
 # Códigos de saída do winget (APPINSTALLER_CLI_ERROR_*) e do instalador do Windows, com a explicação para a tela.
@@ -139,6 +146,7 @@ WINGET_FAIL = {
     0x8A150011: "o arquivo baixado não confere com o esperado; tente mais tarde",
     0x8A150014: "o winget não achou mais esse programa",
     0x8A15002B: "o winget não tem atualização que sirva para essa instalação; atualize pelo próprio programa",
+    0x8A15005E: "a conexão com a Microsoft Store foi bloqueada: um antivírus ou proxy está inspecionando o HTTPS. Desligue a verificação de HTTPS do antivírus ou atualize o \"Instalador de Aplicativo\" na Microsoft Store",
     1602: "a instalação foi cancelada", 1603: "o instalador falhou", 1618: "outra instalação estava em andamento; tente de novo daqui a pouco",
     0x80070652: "outra instalação estava em andamento; tente de novo daqui a pouco",
 }
@@ -179,7 +187,7 @@ def run_winget_updates(items, log, progress=lambda i, n, it: None, wait=time.sle
         if self_in_use(it):
             why = "é o Python que está rodando o PC Turbo agora; feche o PC Turbo e atualize depois"
             log(f"pulado      {it.get('name')}: {why}"); failed.append((it, why)); continue
-        try: cmd = winget_upgrade_cmd(it.get("id"))
+        try: cmd = winget_upgrade_cmd(it.get("id"), it.get("source"))
         except ValueError as ex:
             log(f"pulado      {it.get('name')}: {ex}"); failed.append((it, "ID inválido")); continue
         log(f"atualizando {it['name']} ({it.get('current')} para {it.get('available')})")

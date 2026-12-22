@@ -509,7 +509,7 @@ class MaintenancePages:
             self._installing_id = None
             self.toast(f"{it['name']} instalado." if ok else f"Não foi possível instalar {it['name']}. Veja o Registro.", "ok" if ok else "warn")
             if ok: self.installed_result = None
-        self._run_bg("winstall", "programas", lambda: winget_run(winget_install_cmd(it["id"]), self.console, f"instalar {it['name']}"), done)
+        self._run_bg("winstall", "programas", lambda: winget_run(winget_install_cmd(it["id"], it.get("source")), self.console, f"instalar {it['name']}"), done)
 
     def _build_uninstall_section(self, parent):
         box, actions = self._section(parent, "limpeza", "#4A1A22", C["risk"], "Desinstalar um programa",

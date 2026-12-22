@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.1.1 — dezembro de 2026
+
+**Correções**
+- Atualizar e instalar programas falhava com o erro 0x8A15005E ("O certificado do servidor não correspondeu…") em PCs com antivírus ou proxy que inspeciona HTTPS. O PC Turbo agora pede ao winget só a origem de onde o programa vem, sem consultar a Microsoft Store à toa, e explica o erro em português quando ele acontece.
+
 ## 6.1.0 — dezembro de 2026
 
 **Novo**
