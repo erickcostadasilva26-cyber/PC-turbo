@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.1.3 — dezembro de 2026
+
+**Correções**
+- Atualizando a partir da 6.1.0 ou 6.1.1, a versão nova ainda podia falhar ao abrir sozinha (`auto.tcl` não encontrado). Agora, quando é aberta logo depois de uma atualização, ela sempre se reabre uma vez do zero, sem depender da pasta temporária da versão antiga.
+
 ## 6.1.2 — dezembro de 2026
 
 **Correções**

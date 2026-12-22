@@ -215,7 +215,7 @@ def self_test():
             os.environ.update({"_PYI_APPLICATION_HOME_DIR": "x", "_MEIPASS2": "y", "TCL_LIBRARY": "z", "PATH": old.get("PATH", "")})
             fresh_child_env()
             return (os.environ.get("PYINSTALLER_RESET_ENVIRONMENT") == "1" and "_PYI_APPLICATION_HOME_DIR" not in os.environ
-                    and "TCL_LIBRARY" not in os.environ and "PATH" in os.environ and frozen_tcl_missing() is False)
+                    and "TCL_LIBRARY" not in os.environ and "PATH" in os.environ and reopen_after_update(["x", "--after-update"]) is False)
         finally:
             os.environ.clear(); os.environ.update(old)
     check("atualização: a cópia nova abre limpa, sem a pasta temporária da antiga", _fresh_env)

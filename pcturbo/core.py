@@ -30,7 +30,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.1.2"
+VERSION = "6.1.3"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -693,10 +693,9 @@ def relaunch(exe, args="--after-update"):
     fresh_child_env()
     return ctypes.windll.shell32.ShellExecuteW(None, "open", exe, args, os.path.dirname(exe), 1) > 32
 
-def frozen_tcl_missing():
-    """.exe aberto com a pasta temporária de outra cópia (já apagada): o Tk não vai achar a biblioteca dele."""
-    base = getattr(sys, "_MEIPASS", None)
-    return bool(getattr(sys, "frozen", False) and base and not os.path.isfile(os.path.join(base, "_tcl_data", "init.tcl")))
+def reopen_after_update(argv):
+    """.exe aberto pela versão anterior logo depois de atualizar: sempre reabre uma vez, limpo (--fresh)."""
+    return bool(getattr(sys, "frozen", False) and "--after-update" in argv and "--fresh" not in argv)
 
 # Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.
 __all__ = [n for n in list(globals()) if not n.startswith("__")]
