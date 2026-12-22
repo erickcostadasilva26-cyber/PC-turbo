@@ -725,6 +725,7 @@ class NavItem(tk.Canvas):
         self.font = font
         self.text = text
         self.active = False
+        self.badge = False   # bolinha verde de novidade, como a de mensagem nova do WhatsApp
         self._t = 0.0
         self._target = 0.0
         self._running = False
@@ -759,6 +760,9 @@ class NavItem(tk.Canvas):
         if not self.active:
             self._target = 0.0
             self._kick()
+
+    def set_badge(self, value):
+        if self.badge != bool(value): self.badge = bool(value); self._redraw()
 
     def set_active(self, value):
         self.active = value
@@ -839,6 +843,10 @@ class NavItem(tk.Canvas):
                 70, mid, text=self.text, anchor="w",
                 fill=fg, font=(self.font, font_size, weight)
             )
+            if self.badge:   # anel na cor do cartão separa a bolinha do fundo
+                bx = x2 - 18
+                self.create_oval(bx - 7, mid - 7, bx + 7, mid + 7, fill=fill, outline="")
+                self.create_oval(bx - 5, mid - 5, bx + 5, mid + 5, fill=C["ok"], outline="")
         except tk.TclError:
             pass
 

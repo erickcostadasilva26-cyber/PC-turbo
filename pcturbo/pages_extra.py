@@ -672,7 +672,9 @@ class MaintenancePages:
     def check_self_update(self, quiet=False):
         def done(st, err):
             self.update_state = st or {"state": "error", "error": str(err)}
-            if st and st.get("state") == "available": self.toast(f"Versão {st['version']} do PC Turbo disponível em Restauração.", "info")
+            if st and st.get("state") == "available":
+                self.toast(f"Versão {st['version']} do PC Turbo disponível em Restauração.", "info")
+                if self.current_page != "restauracao": self.nav["restauracao"].set_badge(True)
         if quiet:
             threading.Thread(target=lambda: self.ui(done, check_update(), None), daemon=True).start()
         else:

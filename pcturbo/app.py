@@ -545,9 +545,48 @@ class App(MaintenancePages):
 
     def log_anchor(self): return self.console_frame.master.pack_slaves()[-1]
 
+    def work_popup(self, title):
+        """Cartão no meio da tela enquanto o PC Turbo muda algo. set_status mostra cada passo nele e o fecha no "Pronto."."""
+        self.ui(self._work_popup_open, title)
+
+    def _work_popup_open(self, title):
+        self._work_popup_close()
+        bg = C["surface"]
+        card = tk.Frame(self.page.master, bg=bg, highlightthickness=1, highlightbackground=C["ember"])
+        top = tk.Frame(card, bg=bg); top.pack(fill="x", padx=22, pady=(18, 4))
+        spin = tk.Canvas(top, width=34, height=34, bg=bg, highlightthickness=0); spin.pack(side="left", padx=(0, 14))
+        spin.create_oval(4, 4, 30, 30, outline=C["border"], width=3)
+        arc = spin.create_arc(4, 4, 30, 30, start=90, extent=110, style="arc", outline=C["ember"], width=3)
+        txt = tk.Frame(top, bg=bg); txt.pack(side="left", fill="x")
+        tk.Label(txt, text=title, bg=bg, fg=C["text"], font=(self.font, 12, "bold")).pack(anchor="w")
+        step = tk.Label(txt, text="Começando…", bg=bg, fg=C["dim"], font=(self.font, 9), wraplength=320, justify="left")
+        step.pack(anchor="w", pady=(2, 0))
+        bar = tk.Canvas(card, width=380, height=6, bg=C["border"], highlightthickness=0); bar.pack(padx=22, pady=(10, 8))
+        fill = bar.create_rectangle(0, 0, 0, 6, fill=C["ember"], width=0)
+        tk.Label(card, text="Não feche o PC Turbo até terminar.", bg=bg, fg=C["faint"], font=(self.font, 8)).pack(anchor="w", padx=22, pady=(0, 16))
+        card.place(relx=0.5, rely=0.42, anchor="center"); card.lift()
+        self._wp = wp = {"card": card, "step": step, "bar": bar, "fill": fill, "angle": 90}
+        def turn():
+            if getattr(self, "_wp", None) is not wp: return
+            wp["angle"] = (wp["angle"] - 14) % 360
+            try: spin.itemconfig(arc, start=wp["angle"]); card.after(30, turn)
+            except tk.TclError: pass
+        turn()
+
+    def _work_popup_close(self):
+        wp = getattr(self, "_wp", None); self._wp = None
+        if wp:
+            try: wp["card"].destroy()
+            except tk.TclError: pass
+
     def set_status(self, text, percent=None):
         def _do():
             self.status.configure(text=text)
+            wp = getattr(self, "_wp", None)
+            if wp and text == "Pronto.": self._work_popup_close()
+            elif wp:
+                wp["step"].configure(text=text)
+                if percent is not None: wp["bar"].coords(wp["fill"], 0, 0, 380 * max(0, min(100, percent)) / 100, 6)
             if percent is not None:
                 target = percent
                 start = self._prog
@@ -1001,7 +1040,7 @@ class App(MaintenancePages):
         if not messagebox.askyesno(APP,'Reparar o Windows?\n\nO PC Turbo roda o DISM e o SFC, as ferramentas do próprio Windows. '
                                    'Leva de 15 a 60 minutos e precisa de internet. Dá para usar o PC enquanto isso, mas não desligue.\n\n'
                                    'Antes, o PC Turbo tenta criar um ponto de restauração.',parent=self.root): return
-        self.busy=True
+        self.busy=True; self.work_popup('Reparando o Windows')
         if not self.console_visible: self.toggle_console()
         self.set_status('Reparando o Windows… pode levar até 1 hora',30)
         def work():
@@ -1061,6 +1100,7 @@ class App(MaintenancePages):
         # A página é refeita com a pintura congelada (freeze_page): a tela troca de uma vez, sem piscar.
         self.current_page = key
         for k, item in self.nav.items(): item.set_active(k == key)
+        if key in self.nav: self.nav[key].set_badge(False)   # abriu a tela: a novidade foi vista
         quiet = getattr(self, "_quiet_render", False)
         snap = None if quiet else self._snap_cover()   # foto da tela antiga, antes de mexer
         self.freeze_page(True)
@@ -1390,7 +1430,7 @@ class App(MaintenancePages):
     def _apply_game_goal(self, game):
         if self.busy: return
         if not is_admin() and not SIM: self.elevate(); return
-        self.busy = True
+        self.busy = True; self.work_popup("Preparando o jogo")
         if not self.console_visible: self.toggle_console()
         self.set_status(f"Preparando {game.get('name', 'jogo')}…", 20)
         def work():
@@ -1905,7 +1945,7 @@ class App(MaintenancePages):
         if not selected:
             self.toast("Selecione pelo menos uma categoria segura.", "info"); return
         if not messagebox.askyesno(APP, "Apagar os arquivos temporários e caches selecionados?\n\nEles serão recriados pelo Windows quando necessário.", parent=self.root): return
-        self.busy = True; self.cleanup_run_button.set_enabled(False); self._cleanup_progress_to(0, "Preparando a limpeza…")
+        self.busy = True; self.work_popup("Limpando o PC"); self.cleanup_run_button.set_enabled(False); self._cleanup_progress_to(0, "Preparando a limpeza…")
         def work():
             removed = failed = freed = 0
             try:
@@ -2048,7 +2088,7 @@ class App(MaintenancePages):
         names = "\n".join(f"• {it['name']}" for it in items[:10]) + (f"\n… e mais {len(items) - 10}" if len(items) > 10 else "")
         if not messagebox.askyesno(APP, f"Atualizar {len(items)} {'programa' if len(items) == 1 else 'programas'}?\n\n{names}\n\n"
                                    "Os programas podem fechar durante a atualização. Salve o que estiver aberto neles antes.", parent=self.root): return
-        self.busy = True; self._programs_updating = True
+        self.busy = True; self._programs_updating = True; self.work_popup("Atualizando programas")
         if not self.console_visible: self.toggle_console()
         if self.current_page == "programas": self._rerender("programas")
         def work():
@@ -2776,7 +2816,7 @@ class App(MaintenancePages):
         if not d.get("title"): messagebox.showinfo(APP, "Nenhuma atualização disponível para este driver.", parent=self.root); return
         if not messagebox.askyesno(APP, f"Instalar pelo Windows Update?\n\n{d['title']}\n\nDriver instalado não é desfeito pela Restauração do PC Turbo. "
                                    "Se der problema, use \"Reverter driver\" no Gerenciador de Dispositivos.", parent=self.root): return
-        self.busy = True
+        self.busy = True; self.work_popup("Instalando driver")
         if not self.console_visible: self.toggle_console()
         self.set_status(f"Instalando driver: {d['name']}…", 40)
         def work():
@@ -2789,7 +2829,7 @@ class App(MaintenancePages):
             except Exception as ex:
                 self.console(f"falha ao instalar driver: {ex}"); self.toast("Falha durante a instalação do driver.", "warn")
             finally:
-                self.busy = False
+                self.busy = False; self.set_status("Pronto.", 0)
         threading.Thread(target=work, daemon=True).start()
 
     def update_all_drivers(self):
@@ -2802,7 +2842,7 @@ class App(MaintenancePages):
         if not pend: messagebox.showinfo(APP,"Nenhuma atualização pendente.",parent=self.root); return
         if not messagebox.askyesno(APP,f"Instalar {len(pend)} atualizações de driver via Windows Update?\n"+"\n".join("• "+d["name"] for d in pend),parent=self.root): return
         if not is_admin() and not SIM: self.elevate(); return
-        self.busy=True
+        self.busy=True; self.work_popup("Instalando drivers")
         if not self.console_visible: self.toggle_console()
         def work():
             okc=failc=0; need_reboot=False
@@ -2818,7 +2858,7 @@ class App(MaintenancePages):
             except Exception as ex:
                 self.console(f"falha na atualização em lote: {ex}"); self.toast("A atualização de drivers foi interrompida por um erro.","warn")
             finally:
-                self.busy=False
+                self.busy=False; self.set_status("Pronto.",0)
         threading.Thread(target=work,daemon=True).start()
 
     def page_restauracao(self):
@@ -2961,7 +3001,7 @@ class App(MaintenancePages):
         if restore_first and not is_admin():
             if messagebox.askyesno(APP,'Criar ponto de restauração exige administrador. Reabrir elevado?',parent=self.root): self.elevate()
             return
-        self.busy=True
+        self.busy=True; self.work_popup('Aplicando alterações')
         title=label or (usable[0].title if len(usable)==1 else f'{len(usable)} ajustes')
         action_id=JOURNAL.begin_action(title)
         threading.Thread(target=self._worker,args=(usable,restore_first,label,action_id,restore_required),daemon=True).start()

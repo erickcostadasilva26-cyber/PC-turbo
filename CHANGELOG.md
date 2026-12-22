@@ -1,5 +1,18 @@
 # O que mudou no PC Turbo
 
+## 6.1.8 — dezembro de 2026
+
+**Novidades**
+- Ao aplicar algo, um cartão aparece no meio da tela com o que está sendo feito, o passo atual e a barra de progresso, e some sozinho no fim. Vale para otimizações e perfis, limpeza, atualizar programas, instalar drivers, preparar jogo e reparar o Windows.
+
+**Correções**
+- Instalação de driver com erro deixava a barra de status presa; agora ela volta para "Pronto.".
+
+## 6.1.7 — dezembro de 2026
+
+**Novidades**
+- Bolinha verde no menu lateral, como a de mensagem nova do WhatsApp: aparece em Restauração quando há versão nova do PC Turbo e some quando você abre a tela.
+
 ## 6.1.6 — dezembro de 2026
 
 **Correções**
