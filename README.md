@@ -1,5 +1,7 @@
 # PC Turbo
 
+[![Testes](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml/badge.svg)](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml)
+
 Otimizador para Windows 10 e 11, feito em Python com Tkinter. Ele diagnostica o PC, aplica ajustes seguros com um clique, limpa arquivos temporários, cuida de drivers, programas e rede, e guarda o que mudou para você poder desfazer depois.
 
 ![Tela Otimizações](docs/imagens/otimizacoes.png)

@@ -2,6 +2,9 @@
 
 ## 6.1.8 — dezembro de 2026
 
+**Projeto**
+- Testes automáticos no GitHub (Actions): a cada push, um Windows do GitHub compila os arquivos e roda os testes seguros. Se algo quebrar, o commit fica com um X vermelho e o GitHub avisa por e-mail.
+
 **Novidades**
 - Ao aplicar algo, um cartão aparece no meio da tela com o que está sendo feito, o passo atual e a barra de progresso, e some sozinho no fim. Vale para otimizações e perfis, limpeza, atualizar programas, instalar drivers, preparar jogo e reparar o Windows.
 

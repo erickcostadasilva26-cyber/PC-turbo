@@ -11,7 +11,8 @@ O PC Turbo instalado procura versão nova sozinho ao abrir. Ele lê o arquivo `a
    - `PC_Turbo_Setup_<versão>.exe`: o instalador, para quem ainda não tem;
    - `atualizacao.json`: o arquivo que a atualização automática lê.
 4. **Envie o código:** no GitHub Desktop, escreva um resumo, clique em **Commit to main** e depois em **Push origin**.
-5. **Crie a versão no GitHub:** no site do repositório, clique em **Releases > Draft a new release**.
+5. **Confira os testes:** no GitHub, na aba **Actions**, espere o teste do seu commit terminar. Com o certinho verde, siga. Com o X vermelho, clique nele para ver qual teste falhou e não publique a versão.
+6. **Crie a versão no GitHub:** no site do repositório, clique em **Releases > Draft a new release**.
    - Em **Choose a tag**, digite `v` + a versão, igual à do `core.py` (por exemplo `v6.2.0`), e clique em **Create new tag**.
    - No título, `PC Turbo 6.2.0`. Na descrição, cole a parte nova do `CHANGELOG.md`.
    - Arraste os **três arquivos** da pasta `dist_v6`. Os nomes têm que ficar exatamente como estão.

@@ -1,0 +1,27 @@
+# Roda os testes do PC Turbo a cada push e pull request, num Windows do próprio GitHub.
+# Se algum teste falhar, o commit fica com um X vermelho e o GitHub avisa por e-mail.
+name: Testes
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:   # botão "Run workflow" na aba Actions
+
+jobs:
+  testes:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"   # acentos no log sem erro de codificação
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"   # a mesma do "Gerar EXE v6.bat"
+
+      - name: Conferir se todos os arquivos compilam
+        run: python -m compileall -q pcturbo PC_Turbo_v6.py tools
+
+      - name: Rodar os testes seguros (não mudam nada no Windows)
+        run: python PC_Turbo_v6.py --self-test
