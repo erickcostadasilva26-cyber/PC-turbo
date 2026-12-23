@@ -3,6 +3,7 @@
 
 import ctypes
 import hashlib
+import hmac
 import locale
 import json
 import math
@@ -31,7 +32,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.3.0"
+VERSION = "6.3.1"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -177,7 +178,11 @@ DATA_DIR = os.path.join(
     "PC Turbo",
 )
 LOG_FILE = os.path.join(DATA_DIR, "pc_turbo.log")
-JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")
+# O histórico de desfazer diz ao PC Turbo (que roda como administrador) o que gravar no registro e em arquivos.
+# Por isso ele fica numa pasta que só administrador altera, e cada entrada é assinada (ver Journal.entry_ok).
+SECURE_DIR = os.path.join(os.getenv("PROGRAMDATA"), "PC Turbo") if os.getenv("PROGRAMDATA") else os.path.join(DATA_DIR, "seguro")
+JOURNAL_FILE = os.path.join(SECURE_DIR, "journal.json")
+OLD_JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")   # até a 6.3.0
 FAVORITES_FILE = os.path.join(DATA_DIR, "favorites.json")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
@@ -390,6 +395,7 @@ def _load_json_file(path, default):
 def _save_json_file(path,data):
     ensure_dirs(); tmp=path+'.tmp'
     try:
+        if os.path.normcase(os.path.dirname(path))==os.path.normcase(SECURE_DIR): os.makedirs(SECURE_DIR,exist_ok=True)   # histórico fica fora de DATA_DIR
         with FILE_LOCK:
             with open(tmp,'w',encoding='utf-8') as f: json.dump(data,f,ensure_ascii=False,indent=1)
             os.replace(tmp,path)
@@ -421,13 +427,76 @@ def _json_decode_value(value):
     if isinstance(value, dict): return {k:_json_decode_value(v) for k,v in value.items()}
     return value
 
+_ADMINS, _SYSTEM, _USERS = "*S-1-5-32-544", "*S-1-5-18", "*S-1-5-32-545"
+
+def lock_secure_dir(path=None):
+    """Pasta só de administrador: dono = Administradores, a pasta com permissões próprias (sem herança) e cada arquivo
+    herdando dela; usuários comuns só leem, e a chave nem isso. Devolve True se o Windows aceitou tudo."""
+    path = path or SECURE_DIR
+    if not IS_WIN or not is_admin(): return False
+    try: os.makedirs(path, exist_ok=True)
+    except OSError: return False
+    def go(args, what):
+        code, out = run(args, 90)
+        if code != 0: write_log(f"pasta protegida: {what} falhou ({code}): {out[:300]}")
+        return code == 0
+    # Posse primeiro: arquivos de versões antigas podiam ter dono/permissões que nem o administrador mexia ("Acesso negado").
+    # Sem /D: a resposta do aviso muda com o idioma do Windows.
+    go(["takeown", "/F", path, "/A", "/R"], "tomar posse")
+    # Só a pasta leva as permissões com (OI)(CI); arquivo não aceita essas marcas e ficava sem permissão nenhuma.
+    ok = go(["icacls", path, "/inheritance:r", "/grant:r", f"{_ADMINS}:(OI)(CI)F", f"{_SYSTEM}:(OI)(CI)F", f"{_USERS}:(OI)(CI)RX", "/Q"], "permissões da pasta")
+    for root_dir, dirs, files in os.walk(path):
+        for name in dirs + files:
+            ok = go(["icacls", os.path.join(root_dir, name), "/reset", "/Q"], f"herdar em {name}") and ok
+    key = os.path.join(path, "journal.key")   # a chave nem leitura dá para usuário comum
+    if os.path.isfile(key): ok = go(["icacls", key, "/inheritance:r", "/grant:r", f"{_ADMINS}:F", f"{_SYSTEM}:F", "/Q"], "permissões da chave") and ok
+    return ok
+
+_SIGN_SKIP = ("mac", "restored_at", "task")   # campos que mudam depois de gravada a entrada
+
 class Journal:
     """Histórico transacional e reversível do PC Turbo."""
     def __init__(self):
         self.entries=[]
         self.actions=[]
         self.current_action=None
+        self._key=None
         self.load()
+
+    def _mac_key(self):
+        """Chave secreta do histórico (32 bytes ao lado dele). Só administrador lê: um programa comum não consegue forjar entradas."""
+        kp=os.path.join(os.path.dirname(JOURNAL_FILE),"journal.key")
+        if self._key and self._key[0] in (kp,"teste"): return self._key[1]   # "teste": chave fixa do self-test, sem tocar no disco
+        try:
+            with open(kp,"rb") as f: k=f.read()
+        except FileNotFoundError:
+            k=os.urandom(32)
+            try:
+                if os.path.normcase(os.path.dirname(kp))==os.path.normcase(SECURE_DIR): os.makedirs(SECURE_DIR,exist_ok=True)
+                with open(kp,"xb") as f: f.write(k)
+                if IS_WIN and os.path.normcase(os.path.dirname(kp))==os.path.normcase(SECURE_DIR):
+                    run(["icacls",kp,"/inheritance:r","/grant:r",f"{_ADMINS}:F",f"{_SYSTEM}:F","/Q"],30)
+            except FileExistsError:
+                with open(kp,"rb") as f: k=f.read()
+            except OSError: return None
+        except OSError: return None
+        self._key=(kp,k); return k
+
+    def _mac(self,e):
+        k=self._mac_key()
+        if not k: return None
+        body=json.dumps({x:v for x,v in e.items() if x not in _SIGN_SKIP},sort_keys=True,ensure_ascii=False,default=str)
+        return hmac.new(k,body.encode("utf-8"),hashlib.sha256).hexdigest()
+
+    def entry_ok(self,e):
+        """A entrada foi gravada pelo PC Turbo e não mudou depois (só o PC Turbo, como administrador, tem a chave)."""
+        m=self._mac(e) if isinstance(e,dict) else None
+        return bool(m) and hmac.compare_digest(m,str(e.get("mac","")))
+
+    def sign_all(self):
+        for e in self.entries:
+            if isinstance(e,dict): e["mac"]=self._mac(e)
+        return self.save()
 
     def load(self):
         try:
@@ -491,6 +560,7 @@ class Journal:
     def _append(self,entry):
         entry['action_id']=self.current_action
         entry['action_label']=next((a.get('label') for a in reversed(self.actions) if a.get('id')==self.current_action),'Alteração manual')
+        entry['mac']=self._mac(entry)
         self.entries.append(entry)
         for action in reversed(self.actions):
             if action.get('id')==self.current_action:
@@ -539,6 +609,8 @@ class Journal:
     def get_actions(self): return list(reversed(self.actions))
 
     def _restore_entry(self,e,log):
+        if not self.entry_ok(e):
+            log(f"ignorado    {e.get('key')}: o histórico foi alterado fora do PC Turbo (nada foi gravado)"); return False
         kind=e.get('kind'); ok=True
         if kind=='reg':
             if e.get('existed'):
@@ -612,6 +684,7 @@ class Journal:
         for e in self.entries:
             if e.get('restored_at'): continue
             key=str(e.get('key',''))
+            if not self.entry_ok(e): continue
             if e.get('task')==task_id or (e.get('kind')=='reg' and key in reg_keys) or (title and e.get('action_label')==title) or any(h in key for h in hints):
                 found.setdefault((e.get('kind'),e.get('key')),e)
         return list(found.values())
@@ -642,6 +715,28 @@ class Journal:
 
     def clear(self):
         self.entries=[]; self.actions=[]; self.current_action=None; self.save()
+
+def migrate_journal(log=None):
+    """6.3.1: o histórico sai da pasta do usuário (qualquer programa rodando como ele podia mudar) para a pasta protegida.
+    Na primeira vez as entradas antigas são assinadas. Roda como administrador, ao abrir. Devolve True se migrou."""
+    log = log or write_log
+    if not IS_WIN or not is_admin(): return False
+    lock_secure_dir()
+    # O antigo só some depois de migrar: se ele ainda existe, a migração não foi feita (mesmo que já haja um journal.json lá,
+    # como o que versões bem antigas deixavam em ProgramData quando abertas sem LOCALAPPDATA).
+    if not os.path.isfile(OLD_JOURNAL_FILE): return False
+    try:
+        if os.path.isfile(JOURNAL_FILE): os.replace(JOURNAL_FILE, JOURNAL_FILE + f".antigo-{datetime.now():%Y%m%d-%H%M%S}")
+        key = os.path.join(SECURE_DIR, "journal.key")
+        if os.path.isfile(key): os.remove(key)   # chave nova, criada por este processo de administrador
+        JOURNAL._key = None
+        shutil.copy2(OLD_JOURNAL_FILE, JOURNAL_FILE)
+        JOURNAL.load(); JOURNAL.sign_all(); lock_secure_dir()
+        os.replace(OLD_JOURNAL_FILE, OLD_JOURNAL_FILE + ".migrado")
+    except OSError as ex:
+        log(f"histórico: não deu para mover para {SECURE_DIR}: {ex}"); return False
+    log(f"histórico movido para {SECURE_DIR} e assinado ({len(JOURNAL.entries)} entradas)")
+    return True
 
 JOURNAL = Journal()
 

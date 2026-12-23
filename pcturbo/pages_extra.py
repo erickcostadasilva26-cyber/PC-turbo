@@ -806,7 +806,7 @@ class MaintenancePages:
         self._run_bg("upd_apply", "restauracao", work, done)
 
     def install_self(self):
-        if not messagebox.askyesno(APP, "Instalar o PC Turbo neste PC?\n\nEle vai para a sua pasta de programas (não precisa de administrador), "
+        if not messagebox.askyesno(APP, "Instalar o PC Turbo neste PC?\n\nEle vai para Arquivos de Programas (só administrador consegue trocar o programa ali), "
                                    "ganha atalho no Menu Iniciar e aparece em Configurações > Aplicativos para desinstalar.", parent=self.root):
             save_settings(install_declined=True); return
         desk = messagebox.askyesno(APP, "Criar um atalho na Área de Trabalho também?", parent=self.root)
@@ -1005,6 +1005,10 @@ class MaintenancePages:
 
     def _startup_self_checks(self):
         """Ao abrir: apaga o .exe antigo de uma atualização, oferece instalar (uma vez) e procura versão nova sem atrapalhar."""
+        if running_old_install() and is_admin() and migrate_install(self.console):
+            # 6.3.1: a cópia em AppData passa para Arquivos de Programas; abre a de lá e fecha esta
+            if SETTINGS.get("auto_clean"): auto_clean_set(os.path.join(INSTALL_DIR, EXE_NAME), True)
+            relaunch(os.path.join(INSTALL_DIR, EXE_NAME)); self.root.after(300, self.root.destroy); return
         self._show_whats_new()
         self._auto_clean_on_open()
         def states():   # lê o que já está aplicado e redesenha a tela aberta (cartões e contagens dos perfis)

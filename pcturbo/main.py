@@ -43,8 +43,8 @@ def install_crash_handlers(root):
 def main():
     if "--self-test" in sys.argv: raise SystemExit(self_test())
     ensure_dirs()
-    if "--uninstall" in sys.argv: return uninstall_flow()
-    if "--auto-clean" in sys.argv: return auto_clean_run()   # tarefa agendada: limpa sem abrir janela e sem pedir administrador   # chamado por Configurações > Aplicativos; não precisa de administrador
+    if "--uninstall" in sys.argv: return uninstall_flow()   # chamado por Configurações > Aplicativos (pede administrador lá dentro)
+    if "--auto-clean" in sys.argv: return auto_clean_run()   # tarefa agendada: limpa sem abrir janela e sem pedir administrador
     write_log(f"abrindo {VERSION} · admin={is_admin()} · {sys.executable}")
     if REDIRECT_SID: write_log("aberto com a senha de outro administrador: ajustes de usuário vão para a conta de origem")
     if IS_WIN:
@@ -57,6 +57,7 @@ def main():
             try: ctypes.windll.user32.MessageBoxW(None, "O PC Turbo precisa ser iniciado como administrador para funcionar corretamente.", APP, 0x30)
             except Exception: pass
             return
+        migrate_journal()   # histórico para a pasta protegida (só na primeira vez com a 6.3.1)
         try: ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             try: ctypes.windll.user32.SetProcessDPIAware()
@@ -87,6 +88,8 @@ def auto_clean_run():
 
 def uninstall_flow():
     """Desinstalar pelo Windows: confirma, pergunta sobre os dados e tira atalhos, registro e a pasta do programa."""
+    if IS_WIN and not is_admin():   # a pasta fica em Arquivos de Programas: sem administrador não dá para apagar
+        relaunch_as_admin(); return
     root = tk.Tk(); root.withdraw()
     if not messagebox.askyesno(APP, f"Desinstalar o {APP}?\n\nOs ajustes do Windows continuam como estão. "
                                "Para voltar ao que era, cancele e use Restauração > Desfazer tudo antes.", parent=root):

@@ -120,12 +120,28 @@ def self_test():
                              "    \ufffdndice de Configura\ufffd\ufffdes de Correntes Alternadas Atuais: 0x00000064\n    \ufffdndice de Configura\ufffd\ufffdes de Correntes Cont\ufffdnuas Atuais: 0x00000032") == (100, 50)
           and parse_power_values("    Current AC Power Setting Index: 0x00000005\n    Current DC Power Setting Index: 0x00000003") == (5, 3))
     def _rev():
-        j = Journal.__new__(Journal); j.entries = [{"kind": "reg", "key": "A|x", "old": 1, "task": "t1"}, {"kind": "reg", "key": "A|x", "old": 9, "task": "t1"},
+        j = Journal.__new__(Journal); j._key = ("teste", b"k" * 32); j.entries = [{"kind": "reg", "key": "A|x", "old": 1, "task": "t1"}, {"kind": "reg", "key": "A|x", "old": 9, "task": "t1"},
                                                   {"kind": "reg", "key": "B|y", "old": 2, "action_label": "Outro"}, {"kind": "reg", "key": "C|z", "old": 3, "action_label": "Meu ajuste"},
                                                   {"kind": "reg", "key": "D|w", "old": 4, "restored_at": "x", "task": "t1"}]
+        for e in j.entries: e["mac"] = j._mac(e)
+        j.entries.append({"kind": "reg", "key": "E|v", "old": 5, "task": "t1", "mac": "0" * 64})   # forjada: assinatura errada
         got = j.task_entries("t1", "Meu ajuste", {"B|y"})
-        return [e["old"] for e in got] == [1, 2, 3]   # a mais antiga de cada chave, sem as já restauradas
+        return [e["old"] for e in got] == [1, 2, 3]   # a mais antiga de cada chave, sem as já restauradas nem a forjada
     check("reverter: acha só as alterações do ajuste e guarda o valor de antes", _rev)
+    def _forjada():
+        import tempfile as _t
+        old = _core.JOURNAL_FILE
+        try:
+            with _t.TemporaryDirectory() as td:
+                _core.JOURNAL_FILE = os.path.join(td, "journal.json")
+                vit = os.path.join(td, "vitima.txt"); open(vit, "w").write("original")
+                mal = os.path.join(td, "malicioso.bak"); open(mal, "w").write("ATACANTE")
+                j = Journal(); j.entries.append({"kind": "file", "key": "file|x", "path": vit, "backup": mal, "existed": True})   # sem assinatura
+                j.undo_entries(list(j.entries), lambda _s: None)
+                return open(vit).read() == "original"
+        finally: _core.JOURNAL_FILE = old
+    check("segurança: histórico adulterado fora do PC Turbo não é executado", _forjada)
+    check("segurança: pacote de suporte sem a pasta e o nome do usuário", lambda: "%USERPROFILE%" in anonymize(os.path.join(os.path.expanduser("~"), "x.txt")) and os.path.expanduser("~") not in anonymize(os.path.expanduser("~")))
     check("busca: lupa 3D da barra lateral existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "icons3d", "buscar_26.png"))))
     check("velocímetro: imagem do disco existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "velocimetro_disco.png"))))
     check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))
@@ -324,13 +340,14 @@ def self_test():
             return good and bad
     check("ícone do programa: lê o DisplayIcon em todos os formatos (aspas, índice, espaços)", _display_icon)
     _sha = hashlib.sha256(b"novo exe").hexdigest()
-    _man = {"version": "9.9.0", "url": "https://exemplo.com/PC_Turbo_6.exe", "sha256": _sha}
+    _man = {"version": "9.9.0", "url": UPDATE_EXE_URL.format(version="9.9.0"), "sha256": _sha}
     def _bad_manifests():
-        for m in ({**_man, "url": "http://x"}, {**_man, "sha256": "abc"}, {**_man, "version": "x"}, []):
+        for m in ({**_man, "url": "http://x"}, {**_man, "url": "https://exemplo.com/PC_Turbo_6.exe"},
+                  {**_man, "url": "https://github.com/outra-pessoa/PC-turbo/releases/download/v9/PC_Turbo_6.exe"}, {**_man, "sha256": "abc"}, {**_man, "version": "x"}, []):
             try: validate_manifest(m); return False
             except ValueError: pass
         return True
-    check("atualização: versão e manifesto validados (só https e SHA-256)", lambda: version_tuple("6.10.0") > version_tuple("6.9.9") and validate_manifest(_man)["version"] == "9.9.0" and _bad_manifests())
+    check("atualização: só aceita .exe da página de versões do PC Turbo no GitHub, com SHA-256", lambda: version_tuple("6.10.0") > version_tuple("6.9.9") and validate_manifest(_man)["version"] == "9.9.0" and _bad_manifests())
     def _check_update():
         old = CUSTOM.get("update_url")
         CUSTOM["update_url"] = "https://exemplo.com/versao.json"
@@ -338,11 +355,11 @@ def self_test():
             newer = check_update(lambda url, timeout=20: json.dumps(_man).encode())
             same = check_update(lambda url, timeout=20: json.dumps({**_man, "version": VERSION}).encode())
             broken = check_update(lambda url, timeout=20: b"<html>")
-            CUSTOM["update_url"] = "http://inseguro"; insecure = check_update(lambda url, timeout=20: json.dumps(_man).encode())
+            ignored = update_url() == UPDATE_MANIFEST_URL   # personalizacao.json não troca de onde vem a atualização
         finally:
             if old is None: CUSTOM.pop("update_url", None)
             else: CUSTOM["update_url"] = old
-        return newer["state"] == "available" and same["state"] == "none" and broken["state"] == "error" and insecure["state"] == "error"
+        return newer["state"] == "available" and same["state"] == "none" and broken["state"] == "error" and ignored
     check("atualização: procura versão nova sem baixar o programa", _check_update)
     def _download_swap():
         import tempfile as _t

@@ -1,6 +1,6 @@
 ﻿; Instalador do PC Turbo (Inno Setup 6). Quem chama é o "Gerar EXE v6.bat", passando /DMyAppVersion=x.y.z.
-; Instala só para o usuário atual, na mesma pasta que o botão "Instalar neste PC" do programa usa,
-; assim a atualização automática e a tela Restauração enxergam a instalação.
+; Instala em Arquivos de Programas (como administrador), a mesma pasta que o botão "Instalar neste PC" usa.
+; Ali só administrador troca o .exe: um programa comum não consegue substituir o PC Turbo (que abre como administrador).
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
 #endif
@@ -14,11 +14,14 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppName}
-DefaultDirName={localappdata}\Programs\PC Turbo
+DefaultDirName={autopf}\PC Turbo
 DisableDirPage=yes
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
+; 64 bits: {autopf} vira C:\Program Files (a mesma pasta que o programa usa), e não Program Files (x86)
+ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed=x64compatible
 OutputDir=..\dist_v6
 OutputBaseFilename=PC_Turbo_Setup_{#MyAppVersion}
 SetupIconFile=..\assets\pc_turbo.ico
@@ -42,8 +45,8 @@ Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDesc
 Source: "..\dist_v6\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"
-Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: desktopicon
 
 [Run]
 ; shellexec: o programa pede Administrador, e só assim o Windows mostra o pedido de permissão.
@@ -60,5 +63,8 @@ begin
     if MsgBox('Apagar também os dados do PC Turbo (histórico de mudanças, jogos adicionados e registros)?' + #13#10#13#10 +
               'Os ajustes feitos no Windows continuam. Para desfazer, use a tela Restauração antes de desinstalar.',
               mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    begin
       DelTree(ExpandConstant('{localappdata}\PC Turbo'), True, True, True);
+      DelTree(ExpandConstant('{commonappdata}\PC Turbo'), True, True, True);
+    end;
 end;

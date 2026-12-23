@@ -107,15 +107,27 @@ def save_report(data):
 # --------------------------------------------------------------------------
 SUPPORT_FILES = ("pc_turbo.log", "settings.json", "journal.json", "personalizacao.json", "favorites.json")
 
+def anonymize(text):
+    """Troca a pasta do usuário e o nome dele por marcadores, antes de o texto ir para outra pessoa."""
+    home = os.path.expanduser("~"); user = os.path.basename(home)
+    for v in (home, home.replace("\\", "\\\\"), home.replace("\\", "/")):
+        if v: text = re.sub(re.escape(v), "%USERPROFILE%", text, flags=re.I)
+    if len(user) >= 3: text = re.sub(r"(?<![\w])" + re.escape(user) + r"(?![\w])", "<usuário>", text, flags=re.I)
+    return text
+
 def build_support_pack(dest_folder=None, extra_files=()):
-    """Zip com logs, preferências, histórico e o último relatório. Não inclui documentos nem senhas."""
+    """Zip com logs, preferências, histórico e o último relatório, sem a pasta e o nome do usuário. Não inclui documentos nem senhas."""
     dest = os.path.join(dest_folder or output_folder(), f"Pacote de suporte {_stamp()}.zip")
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
         for name in SUPPORT_FILES:
-            p = os.path.join(DATA_DIR, name)
-            if os.path.isfile(p): z.write(p, name)
+            p = JOURNAL_FILE if name == "journal.json" else os.path.join(DATA_DIR, name)
+            if os.path.isfile(p):
+                try:
+                    with open(p, encoding="utf-8", errors="replace") as f: z.writestr(name, anonymize(f.read()))
+                except OSError as ex: z.writestr(name + ".txt", f"Não deu para ler ({type(ex).__name__}): o histórico só abre para administrador.")
         for p in extra_files:
-            if p and os.path.isfile(p): z.write(p, os.path.basename(p))
+            if p and os.path.isfile(p):
+                with open(p, encoding="utf-8", errors="replace") as f: z.writestr(os.path.basename(p), anonymize(f.read()))
         z.writestr("sobre.txt", f"{APP} {VERSION}\nPython {platform.python_version()}\n{platform.platform()}\nGerado em {datetime.now().isoformat(timespec='seconds')}\n")
     return dest
 

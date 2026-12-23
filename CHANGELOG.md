@@ -1,5 +1,14 @@
 # O que mudou no PC Turbo
 
+## 6.3.1 — dezembro de 2026
+
+**Segurança**
+- O programa passa a ficar em Arquivos de Programas (antes em AppData): ali só administrador troca o .exe. Quem já tem o PC Turbo instalado é levado para lá sozinho na primeira vez que abrir esta versão (atalhos e Aplicativos acompanham).
+- O histórico de desfazer foi para C:\ProgramData\PC Turbo, numa pasta que só administrador altera, e cada alteração anotada é assinada. Histórico mexido por fora é recusado: o Desfazer, o Reverter e a Restauração não gravam nada a partir dele.
+- A atualização só baixa o .exe da página de versões do PC Turbo no GitHub.
+- O pacote de suporte troca a sua pasta de usuário e o seu nome por marcadores antes de ir para outra pessoa.
+- O instalador (PC_Turbo_Setup) instala em Arquivos de Programas e pede administrador; desinstalar também pede.
+
 ## 6.3.0 — dezembro de 2026
 
 **Novidades**

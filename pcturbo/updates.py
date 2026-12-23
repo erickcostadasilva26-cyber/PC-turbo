@@ -152,11 +152,15 @@ def uninstall_protected(item):
     return bool(UNINSTALL_PROTECTED_RE.search(item.get("id", "")) or UNINSTALL_PROTECTED_RE.search(item.get("name", "")))
 
 # --------------------------------------------------------------------------
-# Instalação no PC (só para o usuário atual: não pede administrador)
+# Instalação no PC
 # --------------------------------------------------------------------------
-INSTALL_DIR = os.path.join(os.getenv("LOCALAPPDATA") or os.path.expanduser("~"), "Programs", "PC Turbo")
+# Em Arquivos de Programas: só administrador troca o .exe. Antes (até a 6.3.0) ficava em AppData, onde qualquer
+# programa rodando como o usuário podia trocar o .exe e ganhar administrador na próxima vez que o PC Turbo abrisse.
+INSTALL_DIR = os.path.join(os.getenv("ProgramFiles") or r"C:\Program Files", "PC Turbo")
+OLD_INSTALL_DIR = os.path.join(os.getenv("LOCALAPPDATA") or os.path.expanduser("~"), "Programs", "PC Turbo")
 EXE_NAME = "PC_Turbo_6.exe"
-UNINSTALL_KEY = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\PCTurbo"
+UNINSTALL_KEY = r"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\PCTurbo"
+OLD_UNINSTALL_KEYS = (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\PCTurbo", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\PCTurbo_is1")
 
 def running_exe():
     return os.path.abspath(sys.executable) if getattr(sys, "frozen", False) else None
@@ -167,6 +171,22 @@ def is_installed():
 def running_installed():
     exe = running_exe()
     return bool(exe) and os.path.normcase(exe) == os.path.normcase(os.path.join(INSTALL_DIR, EXE_NAME))
+
+def running_old_install():
+    exe = running_exe()
+    return bool(exe) and os.path.normcase(os.path.dirname(exe)) == os.path.normcase(OLD_INSTALL_DIR)
+
+def migrate_install(log):
+    """6.3.1: leva a instalação de AppData para Arquivos de Programas (atalhos e Aplicativos passam a apontar para lá)
+    e apaga a pasta antiga depois que o programa fechar. Precisa de administrador. Devolve True se deu certo."""
+    if not is_admin(): return False
+    ok, msg = install_app(os.path.isfile(os.path.join(desktop_dir(), "PC Turbo.lnk")), log)
+    if not ok: log(f"mudança de pasta falhou: {msg}"); return False
+    for k in OLD_UNINSTALL_KEYS: run(["reg", "delete", k, "/f"], timeout=30)
+    if IS_WIN:
+        subprocess.Popen(["cmd", "/c", f'ping 127.0.0.1 -n 6 >nul & rmdir /s /q "{OLD_INSTALL_DIR}"'], creationflags=CREATE_NO_WINDOW | 0x00000008, close_fds=True)
+    log(f"instalação movida para {INSTALL_DIR}")
+    return True
 
 def _shortcut_ps(lnk, target):
     return ps("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:PCT_LNK); $s.TargetPath=$env:PCT_EXE; "
@@ -180,7 +200,7 @@ def desktop_dir():
     return os.path.join(os.path.expanduser("~"), "Desktop")
 
 def install_app(desktop_shortcut, log):
-    """Copia o .exe para AppData\\Local\\Programs\\PC Turbo, cria o atalho no Menu Iniciar (e na Área de Trabalho)
+    """Copia o .exe para Arquivos de Programas\\PC Turbo, cria o atalho no Menu Iniciar (e na Área de Trabalho)
     e registra em Configurações > Aplicativos para desinstalar. Devolve (ok, mensagem)."""
     src = running_exe()
     if not src: return False, "A instalação só funciona a partir do PC_Turbo_6.exe."
@@ -210,7 +230,7 @@ def uninstall_app(remove_data, log):
             if os.path.isfile(lnk): os.remove(lnk)
         except OSError: pass
     run(["reg", "delete", UNINSTALL_KEY, "/f"], timeout=30)
-    targets = [INSTALL_DIR] + ([DATA_DIR] if remove_data else [])
+    targets = [INSTALL_DIR, OLD_INSTALL_DIR] + ([DATA_DIR, SECURE_DIR] if remove_data else [])
     # O .exe em uso não pode ser apagado por ele mesmo: um cmd espera ele fechar e apaga a pasta.
     script = "ping 127.0.0.1 -n 4 >nul & " + " & ".join(f'rmdir /s /q "{t}"' for t in targets if t and os.path.isabs(t))
     if IS_WIN: subprocess.Popen(["cmd", "/c", script], creationflags=CREATE_NO_WINDOW | 0x00000008, close_fds=True)   # DETACHED_PROCESS
@@ -221,10 +241,11 @@ def uninstall_app(remove_data, log):
 # Atualização automática do PC Turbo
 # --------------------------------------------------------------------------
 # Endereço de um arquivo JSON: {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<64 hex>", "notes": "..."}.
-# Vazio = sem atualização automática. Também pode vir de personalizacao.json ("update_url") sem gerar o .exe de novo.
+# Fixo no código: nenhum arquivo do usuário troca de onde vem a atualização.
 # Publicado junto com cada versão em Releases do GitHub (ver docs/PUBLICAR.md). "latest" aponta sempre para a mais nova.
 UPDATE_MANIFEST_URL = "https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/latest/download/atualizacao.json"
 UPDATE_EXE_URL = "https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/download/v{version}/PC_Turbo_6.exe"
+UPDATE_DOWNLOAD_PREFIX = "https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/download/"   # só baixa .exe daqui
 
 def build_manifest(version, exe_bytes, notes=""):
     """O atualizacao.json de uma versão: endereço do .exe nessa versão e o SHA-256 dele."""
@@ -246,7 +267,7 @@ def release_notes(changelog, version, limit=4):
     return "\n".join(out[:limit])
 
 def update_url():
-    return (CUSTOM.get("update_url") or UPDATE_MANIFEST_URL or "").strip()
+    return UPDATE_MANIFEST_URL
 
 def version_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4]) or (0,)
@@ -255,7 +276,7 @@ def validate_manifest(m):
     """Só aceita https, versão e SHA-256 bem formados. Devolve o manifesto limpo ou levanta ValueError com o motivo."""
     if not isinstance(m, dict): raise ValueError("o arquivo de versão não é um JSON de objeto")
     url, sha, ver = str(m.get("url") or ""), str(m.get("sha256") or "").lower(), str(m.get("version") or "")
-    if not url.lower().startswith("https://"): raise ValueError("o endereço do download precisa ser https")
+    if not url.startswith(UPDATE_DOWNLOAD_PREFIX): raise ValueError("o download não vem da página de versões do PC Turbo no GitHub")
     if not re.fullmatch(r"[0-9a-f]{64}", sha): raise ValueError("SHA-256 ausente ou inválido")
     if version_tuple(ver) == (0,): raise ValueError("versão inválida")
     return {"version": ver, "url": url, "sha256": sha, "notes": str(m.get("notes") or "")[:600]}
