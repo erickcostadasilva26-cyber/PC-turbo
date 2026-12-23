@@ -5,9 +5,16 @@
 **Novidades**
 - Início: velocímetro novo, minimalista, num disco em relevo e maior; o arco vermelho sobe até a nota ao abrir.
 - Sistema: saúde e velocidade do disco num cartão só, com o botão "Verificar velocidade do disco" ao lado de "Verificar discos"; o ícone de disco agora é um HD.
-- Cada otimização tem o ícone do que ela mexe: processador, placa de vídeo, memória, controle de Xbox, impressora, mouse, teclado, USB, mira do CS2, olho riscado na telemetria, lua na hibernação; a Saúde da bateria ganhou uma bateria.
+- Cada otimização tem o ícone do que ela mexe: processador, placa de vídeo, memória, controle de Xbox, impressora, mouse, teclado, USB, mira do CS2, olho riscado na telemetria, lua na hibernação; a Saúde da bateria ganhou uma bateria e a Proteção contra vírus um escudo.
 - Barra de busca com uma lupa 3D nova, de vidro, no lugar da lupa de traço.
 - Painel: gráficos de CPU e memória com a área preenchida em degradê, brilho na linha e um ponto aceso no valor de agora.
+- Mais 3D: logo laranja em relevo, medidor "otimizado" num disco, barras de CPU e RAM em tubo com ícones 3D, blocos de Serviços com faixa colorida, janela "Aplicando" com disco girando e relógio 3D, e um presente 3D no aviso de versão nova.
+- Telas vazias com ícone e próximo passo; "carregando" com linhas que pulsam no lugar de só "Lendo…"; etiquetas de estado com visto ou ponto aceso; avisos com ícone 3D e botão Desfazer; Programas pesados com barrinha de uso; Painel com "Bom dia/Boa tarde/Boa noite", a data e um resumo em etiquetas.
+- Busca: janela arredondada com borda, lupa 3D e os mesmos ícones do menu lateral; ajustes e seções aparecem com o ícone 3D do que mexem.
+- Ícone perto do relógio: fechar a janela deixa o PC Turbo ali; clique abre, botão direito tem Liberar memória, Limpar temporários e Sair.
+- Limpeza automática (tela Limpeza): os temporários são apagados sozinhos toda segunda pelo Agendador do Windows; se o PC estava desligado, roda ao abrir o PC Turbo, e um aviso mostra quanto liberou.
+- Início: gráfico "Nota nos últimos dias" (até 30 dias) ao lado do velocímetro.
+- Botão Desfazer no aviso ao desativar serviços e na janela de resultado de qualquer otimização; ícones novos em Relatório e suporte (documento), Arquivos duplicados (cópias) e PC Turbo neste PC (logo); busca com o item escolhido em destaque arredondado; "carregando" pulsando também em Rede, Relatório e Backup.
 
 ## 6.2.5 — dezembro de 2026
 

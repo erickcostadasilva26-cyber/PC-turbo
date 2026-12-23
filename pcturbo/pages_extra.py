@@ -116,6 +116,27 @@ class MaintenancePages:
         lbl.pack(anchor="w", pady=pady, padx=(46, 0)); self.fluid_wrap(lbl, box, margin=80)
         return lbl
 
+    def _skeleton(self, box, rows=2):
+        """Enquanto lê: linhas cinza no formato do resultado, com um brilho que vai e volta (no lugar de só "Lendo…")."""
+        base, hi = _lerp_color(C["raised"], C["border"], 0.9), _lerp_color(C["border"], C["dim"], 0.35)
+        cvs = []
+        for i in range(rows):
+            cv = tk.Canvas(box, height=44, bg=C["surface"], highlightthickness=0); cv.pack(fill="x", pady=(8, 0), padx=(46, 0)); cvs.append(cv)
+            def draw(_e=None, cv=cv, i=i):
+                w = max(200, cv.winfo_width()); cv.delete("all")
+                cv.create_polygon(_round_pts(0, 0, w, 44, 8), smooth=True, fill=C["raised"], outline="")
+                for x0, y0, x1, y1, r in ((14, 11, 14 + min(260, w * 0.4) - i * 40, 19, 4), (14, 26, 14 + min(180, w * 0.28) - i * 30, 32, 3), (w - 82, 12, w - 14, 32, 10)):
+                    cv.create_polygon(_round_pts(x0, y0, x1, y1, r), smooth=True, fill=base, outline="", tags="bar")
+            cv.bind("<Configure>", draw)
+        def pulse(t=0):
+            if not cvs[0].winfo_exists(): return
+            k = (1 - math.cos(t)) / 2
+            for cv in cvs:
+                try: cv.itemconfig("bar", fill=_lerp_color(base, hi, k))
+                except tk.TclError: return
+            cvs[0].after(50, lambda: pulse(t + 0.18))
+        pulse()
+
     def _row(self, box, title, lines=(), pill=None, kind="info", button=None):
         """Linha de resultado: título, linhas pequenas, etiqueta à direita e um botão opcional."""
         fg, fill = KIND_COLORS.get(kind, KIND_COLORS["info"])
@@ -126,7 +147,7 @@ class MaintenancePages:
             l = tk.Label(info, text=text, bg=C["raised"], fg=color or C["faint"], font=(self.font, 9), justify="left", anchor="w")
             l.pack(anchor="w", pady=(2, 0)); self.fluid_wrap(l, info, margin=10)
         if button: self.btn(row, button[0], button[1], button[2]).pack(side="right", padx=12)
-        if pill: pill_tag(row, pill, fg, bg=C["raised"], fill=fill, font=(self.font, 9, "bold")).pack(side="right", padx=(0, 12) if button else 14)
+        if pill: pill_tag(row, pill, fg, bg=C["raised"], fill=fill, font=(self.font, 9, "bold"), mark=("check" if kind == "ok" else "dot" if kind in ("err", "warn") else None)).pack(side="right", padx=(0, 12) if button else 14)
         return row
 
     # ------------------------------------------------------------ ícone de programa
@@ -208,7 +229,8 @@ class MaintenancePages:
         busy = self._flag("devices"); res = getattr(self, "devices_result", None)
         self.btn(actions, "Lendo…" if busy else "Verificar de novo", "info", self.check_devices, big=True, disabled=busy).pack(side="left", padx=(0, 12))
         self.btn(actions, "Gerenciador de Dispositivos", "info", lambda: open_in_explorer("devmgmt.msc"), big=True).pack(side="left")
-        if busy or res is None: return
+        if busy: self._skeleton(box); return
+        if res is None: return
         if not res["ok"]: self._note(box, "O Windows não respondeu. Tente de novo.", C["warn"]); return
         if not res["items"]: self._note(box, "Nenhum dispositivo com erro.", C["ok"], bold=True); return
         for d in res["items"]:
@@ -221,14 +243,15 @@ class MaintenancePages:
         self._run_bg("defender", "diagnostico", read_defender, lambda r, e: setattr(self, "defender_result", r or {"ok": False}))
 
     def _build_defender_section(self, parent):
-        box, actions = self._section(parent, "check", "#123528", C["ok"], "Proteção contra vírus",
+        box, actions = self._section(parent, "escudo", "#123528", C["ok"], "Proteção contra vírus",
                                      "Estado do Microsoft Defender, que já vem no Windows. Com outro antivírus ativo, ele fica de lado e isso é normal.")
         busy = self._flag("defender") or self._flag("defender_scan") or self._flag("defender_sig"); d = getattr(self, "defender_result", None)
         scan_running = self._flag("defender_scan")
         self.btn(actions, "Verificando…" if scan_running else "Verificação rápida", "info", self.defender_scan, big=True, disabled=busy).pack(side="left", padx=(0, 12))
         self.btn(actions, "Atualizando…" if self._flag("defender_sig") else "Atualizar definições", "info", self.defender_signatures, big=True, disabled=busy).pack(side="left")
         if scan_running: self._note(box, "A verificação rápida leva de 5 a 30 minutos. Dá para usar o PC enquanto isso.")
-        if d is None or self._flag("defender"): return
+        if self._flag("defender"): self._skeleton(box, 1); return
+        if d is None: return
         kind, title, note = defender_verdict(d)
         lines = [(note, C["dim"])]
         extra = []
@@ -271,7 +294,7 @@ class MaintenancePages:
             self.btn(actions, "Instalar todas", "apply", lambda: self.install_wu(list(items)), big=True, disabled=installing).pack(side="left", padx=(0, 12))
         self.btn(actions, "Procurando…" if busy else ("Procurar de novo" if res is not None else "Procurar atualizações"), "info", self.check_wu, big=True,
                  disabled=busy or installing).pack(side="left")
-        if busy: self._note(box, "Consultando o Windows Update. Pode levar alguns minutos."); return
+        if busy: self._note(box, "Consultando o Windows Update. Pode levar alguns minutos."); self._skeleton(box); return
         if installing: self._note(box, "Baixando e instalando. Não desligue o PC. O Registro mostra o andamento.")
         last = getattr(self, "wu_install_result", None)
         if last: self._note(box, last[0], last[1], bold=True)
@@ -318,7 +341,8 @@ class MaintenancePages:
         self.btn(actions, "Lendo…" if self._flag("print") else "Ver a fila de novo", "info", self.check_print, big=True, disabled=busy).pack(side="left")
         last = getattr(self, "printfix_result", None)
         if last: self._note(box, last[0], last[1], bold=True)
-        if r is None or self._flag("print"): return
+        if self._flag("print"): self._skeleton(box); return
+        if r is None: return
         if off: self._note(box, "A fila de impressão está desligada. Para voltar a imprimir, desfaça \"Desligar a fila de impressão\" em Restauração.", C["warn"]); return
         if not r["ok"]: self._note(box, "Não deu para ler a fila de impressão. Tente de novo.", C["warn"]); return
         if not r["printers"]: self._note(box, "Nenhuma impressora instalada neste PC."); return
@@ -350,7 +374,7 @@ class MaintenancePages:
                                      "Mede a resposta do roteador e da internet, a perda de pacotes, o DNS e a velocidade de download. Só mede, não muda nada. Gasta até 100 MB de internet.", pady=(16, 8))
         busy = self._flag("nettest"); r = getattr(self, "net_result", None)
         self.btn(actions, "Testando…" if busy else ("Testar de novo" if r else "Testar a conexão"), "info", self.test_network, big=True, disabled=busy).pack(side="left")
-        if busy: self._note(box, "Leva uns 20 segundos."); return
+        if busy: self._note(box, "Leva uns 20 segundos."); self._skeleton(box); return
         if r is None: return
         kind, msg = network_verdict(r)
         self._note(box, msg, {"ok": C["ok"], "warn": C["warn"], "err": C["risk"]}[kind], bold=True)
@@ -374,6 +398,7 @@ class MaintenancePages:
                                      "Não tem desfazer e o PC precisa reiniciar no fim. Se você usa IP fixo ou VPN, confira depois.")
         busy = self._flag("netfix")
         self.btn(actions, "Reparando…" if busy else "Reparar a rede", "apply", self.repair_net, big=True, disabled=busy).pack(side="left")
+        if busy: self._skeleton(box, 1); return
         last = getattr(self, "netfix_result", None)
         if last: self._note(box, last[0], last[1], bold=True)
 
@@ -401,7 +426,8 @@ class MaintenancePages:
                                      "Para notebooks: quanto a bateria ainda guarda comparado com quando era nova, e quantos ciclos de carga já fez. Só lê.")
         busy = self._flag("battery"); r = getattr(self, "battery_result", None)
         self.btn(actions, "Lendo…" if busy else ("Verificar de novo" if r else "Verificar bateria"), "info", self.check_battery, big=True, disabled=busy).pack(side="left")
-        if busy or r is None: return
+        if busy: self._skeleton(box); return
+        if r is None: return
         if not r["ok"]: self._note(box, r.get("error") or "O Windows não gerou o relatório da bateria. Tente de novo.", C["warn"]); return
         if not r["batteries"]: self._note(box, "Este PC não tem bateria (é um computador de mesa). Nada para verificar aqui."); return
         for b in r["batteries"]:
@@ -431,7 +457,7 @@ class MaintenancePages:
 
     def _disk_speed_rows(self, box):
         """Resultado da velocidade, dentro do mesmo cartão da Saúde dos discos."""
-        if self._flag("diskspeed"): self._note(box, "Gravando e lendo o arquivo de teste…"); return
+        if self._flag("diskspeed"): self._note(box, "Gravando e lendo o arquivo de teste…"); self._skeleton(box, 1); return
         r = getattr(self, "disk_speed_result", None)
         if not r: return
         if not r.get("ok"): self._note(box, f"Disco {r['drive'][:2]}: {r.get('error') or 'o teste não terminou.'}", C["warn"]); return
@@ -468,11 +494,12 @@ class MaintenancePages:
 
     # ---------------------------------------------------------------- Relatório e suporte
     def _build_report_section(self, parent):
-        box, actions = self._section(parent, "analise", "#402A16", C["warn"], "Relatório e suporte",
+        box, actions = self._section(parent, "documento", "#402A16", C["warn"], "Relatório e suporte",
                                      "O relatório junta o estado do PC num arquivo para guardar ou mandar para quem vai ajudar. O pacote de suporte também leva os registros do PC Turbo.")
         busy = self._flag("report") or self._flag("support")
         self.btn(actions, "Gerando…" if self._flag("report") else "Gerar relatório", "info", self.make_report, big=True, disabled=busy).pack(side="left", padx=(0, 12))
         self.btn(actions, "Montando…" if self._flag("support") else "Pacote de suporte", "info", self.make_support_pack, big=True, disabled=busy).pack(side="left")
+        if busy: self._skeleton(box, 1); return
         last = SETTINGS.get("last_report")
         if last and os.path.isfile(last):
             l = self._note(box, f"Último relatório: {os.path.basename(last)} (clique para abrir)", C["secondary"])
@@ -531,7 +558,8 @@ class MaintenancePages:
         busy = self._flag("wsearch")
         self.btn(actions, "Procurando…" if busy else "Procurar", "info", search, big=True, disabled=busy).pack(side="left")
         res = getattr(self, "install_results", None)
-        if busy or res is None: return
+        if busy: self._skeleton(box); return
+        if res is None: return
         if not res.get("ok"): self._note(box, res.get("error") or "O winget não respondeu.", C["warn"]); return
         if not res["items"]: self._note(box, f"Nada encontrado para \"{self._install_query}\".", C["dim"]); return
         installing = getattr(self, "_installing_id", None)
@@ -558,7 +586,7 @@ class MaintenancePages:
         self.btn(actions, "Carregando…" if busy else ("Recarregar" if res else "Mostrar programas instalados"), "info",
                  lambda: self._run_bg("wlist", "programas", winget_installed, lambda r, e: setattr(self, "installed_result", r or {"ok": False, "items": []})),
                  big=True, disabled=busy).pack(side="left", padx=(0, 12))
-        if busy: self._note(box, "Lendo a lista. Leva de 10 segundos a 1 minuto."); return
+        if busy: self._note(box, "Lendo a lista. Leva de 10 segundos a 1 minuto."); self._skeleton(box); return
         if res is None: return
         if not res.get("ok"): self._note(box, res.get("error") or "O winget não respondeu.", C["warn"]); return
         f = tk.StringVar(value=getattr(self, "_uninstall_filter", ""))
@@ -603,6 +631,7 @@ class MaintenancePages:
         self.btn(actions, "Fazendo backup…" if busy else "Fazer backup", "apply", lambda: self.make_backup(keys.get()), big=True, disabled=busy).pack(side="left", padx=(0, 16))
         CheckBadge(actions, keys, bg=C["surface"], size=22).pack(side="left", padx=(0, 8))
         tk.Label(actions, text="Incluir as senhas do Wi-Fi (ficam em texto no arquivo)", bg=C["surface"], fg=C["dim"], font=(self.font, 9)).pack(side="left")
+        if busy: self._skeleton(box); return
         last = getattr(self, "backup_result", None)
         if last: self._note(box, last, C["ok"], bold=True)
 
@@ -623,7 +652,7 @@ class MaintenancePages:
         root_dir = os.path.expanduser("~")
         self.btn(actions, "Analisando…" if busy else ("Analisar de novo" if res else "Analisar minha pasta"), "info",
                  lambda: self._run_bg("space", "limpeza", lambda: analyze_space(root_dir), lambda r, e: setattr(self, "space_result", r)), big=True, disabled=busy).pack(side="left")
-        if busy: self._note(box, "Lendo as pastas. Leva até meio minuto."); return
+        if busy: self._note(box, "Lendo as pastas. Leva até meio minuto."); self._skeleton(box); return
         if not res: return
         total = max(1, res["total"])
         self._note(box, f"{human(res['total'])} na sua pasta" + (" (leitura parcial: a pasta é muito grande)" if res["partial"] else ""), C["text"], bold=True)
@@ -642,14 +671,14 @@ class MaintenancePages:
                           ("Mostrar na pasta", "details", lambda p=path: open_in_explorer(p, select=True)))
 
     def _build_duplicates_section(self, parent):
-        box, actions = self._section(parent, "busca", "#2E1F42", "#B98CFF", "Arquivos duplicados",
+        box, actions = self._section(parent, "copias", "#2E1F42", "#B98CFF", "Arquivos duplicados",
                                      "Acha arquivos com o mesmo conteúdo (não só o mesmo nome) numa pasta. As cópias que você marcar vão para a Lixeira: dá para recuperar.")
         busy = self._flag("dups") or self._flag("dups_del"); res = getattr(self, "dups_result", None)
         self.btn(actions, "Procurando…" if self._flag("dups") else "Escolher pasta e procurar", "info", self.find_dups, big=True, disabled=busy).pack(side="left", padx=(0, 12))
         sel = self.__dict__.setdefault("_dups_sel", set())
         if res and res["groups"]:
             self.btn(actions, f"Mandar para a Lixeira ({len(sel)})", "danger_ghost", self.trash_dups, big=True, disabled=busy or not sel).pack(side="left")
-        if self._flag("dups"): self._note(box, f"Procurando em {getattr(self, '_dups_root', '')}. Pastas grandes levam até 1 minuto."); return
+        if self._flag("dups"): self._note(box, f"Procurando em {getattr(self, '_dups_root', '')}. Pastas grandes levam até 1 minuto."); self._skeleton(box); return
         if not res: return
         if not res["groups"]: self._note(box, "Nenhum arquivo duplicado (a partir de 1 MB) nessa pasta.", C["ok"], bold=True); return
         self._note(box, f"{len(res['groups'])} grupos de arquivos iguais, {human(res['waste'])} em cópias" + (" (leitura parcial)" if res["partial"] else "")
@@ -692,7 +721,7 @@ class MaintenancePages:
 
     # ================================================================ PC Turbo neste PC
     def _build_self_section(self, parent):
-        box, actions = self._section(parent, "inicio", "#4A1A22", C["ember"], "PC Turbo neste PC",
+        box, actions = self._section(parent, "logo", "#4A1A22", C["ember"], "PC Turbo neste PC",
                                      f"Versão {VERSION}. Instalado, ele fica no Menu Iniciar e em Configurações > Aplicativos, e pode se atualizar sozinho.", pady=(16, 8))
         frozen = bool(running_exe())
         if frozen and not running_installed():
@@ -732,8 +761,10 @@ class MaintenancePages:
         bg = C["surface"]
         card = Card(self.page.master, bg=bg, border=C["ok"], radius=18, pad=24, outer_bg=C["bg"]); self._upd_card = card
         box = card.content
+        gift = asset_img("presente_64.png")
+        if gift: tk.Label(box, image=gift, bg=bg).pack(pady=(0, 10))
         head = tk.Frame(box, bg=bg); head.pack(fill="x")
-        self.icon_chip(head, "atualizar", "#123528", C["ok"], size=44).pack(side="left", padx=(0, 14))
+        if not gift: self.icon_chip(head, "atualizar", "#123528", C["ok"], size=44).pack(side="left", padx=(0, 14))
         tt = tk.Frame(head, bg=bg); tt.pack(side="left", fill="x", expand=True)
         tk.Label(tt, text="Versão nova do PC Turbo", bg=bg, fg=C["text"], font=(self.font, 15, "bold")).pack(anchor="w")
         tk.Label(tt, text="Está pronta para instalar, sem perder nada do que você já configurou.", bg=bg, fg=C["dim"], font=(self.font, 9)).pack(anchor="w", pady=(2, 0))
@@ -805,6 +836,7 @@ class MaintenancePages:
                 name = tk.Label(row, text="Medindo…" if i == 0 else "", bg=C["raised"], fg=C["text"], font=(self.font, 9), anchor="w")
                 name.pack(side="left", fill="x", expand=True)
                 r = {"icon": icon, "name": name, "g": None}
+                r["bar"] = tk.Frame(row, height=3, bg=C["raised"])   # barrinha do consumo, no pé da linha
                 r["btn"] = self.btn(row, "Fechar", "danger_ghost", lambda r=r: self._close_proc(r["g"]), height=24, padx=10, disabled=True)
                 r["val"] = tk.Label(row, text="", bg=C["raised"], fg=C["ember"] if kind == "cpu" else C["ok"], font=(self.font, 9, "bold"), width=8, anchor="e")
                 r["val"].pack(side="right")
@@ -844,11 +876,17 @@ class MaintenancePages:
     def _render_top_processes(self, by_cpu, by_mem):
         tp = getattr(self, "_topproc", None)
         if not tp or not tp["cpu"][0]["name"].winfo_exists(): return
+        heat = ("#FB7185", "#F97316", "#FFC246", "#FFC246", "#FFC246")   # quem pesa mais fica mais quente
         for kind, items in (("cpu", by_cpu), ("mem", by_mem)):
+            top = max([g["cpu" if kind == "cpu" else "mem"] for g in items] or [0]) or 1
             for i, r in enumerate(tp[kind]):
                 g = items[i] if i < len(items) else None; r["g"] = g; c = r["icon"]; c.delete("all")
                 if not g:
-                    r["name"].configure(text="Medindo…" if i == 0 and kind == "cpu" else ""); r["val"].configure(text=""); r["btn"].pack_forget(); continue
+                    r["name"].configure(text="Medindo…" if i == 0 and kind == "cpu" else ""); r["val"].configure(text=""); r["btn"].pack_forget()
+                    r["bar"].place_forget(); continue
+                v = g["cpu" if kind == "cpu" else "mem"]
+                r["bar"].configure(bg=heat[i]); r["bar"].place(relx=0, rely=1.0, anchor="sw", relwidth=max(0.03, v / top), height=3)
+                r["val"].configure(fg=heat[i])
                 if not r["btn"].winfo_ismapped(): r["btn"].pack(side="right", padx=(6, 8), before=r["val"])   # linha vazia não mostra botão
                 r["name"].configure(text=g["label"] + (f"  ({len(g['pids'])})" if len(g["pids"]) > 1 else ""))
                 r["val"].configure(text=f"{g['cpu']:.1f}%" if kind == "cpu" else fmt_mem(g["mem"]))
@@ -930,9 +968,45 @@ class MaintenancePages:
             if alerts: self.toast("Seu PC precisa de atenção: " + "; ".join(t for _, t in alerts) + ". Veja as bolinhas verdes no menu.", "warn")
         threading.Thread(target=lambda: self.ui(done, work()), daemon=True).start()
 
+    # ---------------------------------------------------------------- Limpeza automática (semanal)
+    def _build_auto_clean_section(self, parent):
+        box, actions = self._section(parent, "limpeza", "#4B2B1B", C["risk"], "Limpeza automática",
+                                     "Toda segunda ao meio-dia o Windows abre o PC Turbo escondido e apaga os temporários, o mesmo de \"Limpar arquivos temporários\". "
+                                     "Se o PC estiver desligado nessa hora, a limpeza roda na próxima vez que você abrir o PC Turbo.")
+        exe = running_exe()
+        var = tk.BooleanVar(value=bool(SETTINGS.get("auto_clean")))
+        def toggle(*_):
+            on = bool(var.get())
+            if on == bool(SETTINGS.get("auto_clean")): return
+            if not auto_clean_set(exe, on):
+                self.toast("O Windows não aceitou a tarefa agendada. Veja o Registro.", "warn"); var.set(not on); return
+            save_settings(auto_clean=on); self.toast("Limpeza semanal ligada." if on else "Limpeza semanal desligada.", "ok", icon="limpeza")
+        CheckBadge(actions, var, bg=C["surface"], size=26).pack(side="left", padx=(0, 10))
+        tk.Label(actions, text="Limpar os temporários sozinho toda semana", bg=C["surface"], fg=C["text"], font=(self.font, 10, "bold")).pack(side="left")
+        if exe: var.trace_add("write", toggle)
+        else: self._note(box, "Só funciona no PC Turbo instalado (o .exe).", C["warn"])
+        last = SETTINGS.get("last_auto_clean")
+        if last:
+            when = str(last.get("at", ""))[:16].replace("T", " às ")
+            self._note(box, f"Última limpeza automática: {when}, {human(last.get('bytes', 0))} liberados.", C["ok"])
+
+    def _auto_clean_on_open(self):
+        """Ao abrir: mostra o que a limpeza semanal fez; se ela atrasou (PC desligado), roda agora em segundo plano."""
+        last = SETTINGS.get("last_auto_clean") or {}
+        if last and not last.get("seen"):
+            save_settings(last_auto_clean=dict(last, seen=True))
+            self.toast(f"A limpeza semanal liberou {human(last.get('bytes', 0))} ({last.get('items', 0)} itens).", "ok", icon="limpeza")
+        elif SETTINGS.get("auto_clean") and auto_clean_due(last.get("at"), datetime.now()):
+            def work():
+                items, freed = clean_temp_count(self.console)
+                save_settings(last_auto_clean={"at": datetime.now().isoformat(timespec="seconds"), "items": items, "bytes": freed, "seen": True})
+                self.toast(f"A limpeza semanal atrasada rodou agora: {human(freed)} liberados.", "ok", icon="limpeza")
+            threading.Thread(target=work, daemon=True).start()
+
     def _startup_self_checks(self):
         """Ao abrir: apaga o .exe antigo de uma atualização, oferece instalar (uma vez) e procura versão nova sem atrapalhar."""
         self._show_whats_new()
+        self._auto_clean_on_open()
         self._check_health_alerts()
         cleanup_old_exe()
         if running_exe() and not running_installed() and not is_installed() and not SETTINGS.get("install_declined"): self.install_self()

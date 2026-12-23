@@ -10,8 +10,15 @@ from .widgets import *  # noqa: F401,F403
 from .tools import *  # noqa: F401,F403
 from .maintenance import *  # noqa: F401,F403
 from .report import *  # noqa: F401,F403
+from .tray import TrayIcon
 from .updates import *  # noqa: F401,F403
 from .pages_extra import *  # noqa: F401,F403
+
+def score_history_add(hist, day, score, keep=30):
+    """Guarda uma nota por dia: a de hoje substitui a anterior do mesmo dia; ficam só os últimos `keep` dias."""
+    out = [h for h in hist if isinstance(h, (list, tuple)) and len(h) == 2 and h[0] != day] + [[day, int(score)]]
+    return sorted(out)[-keep:]
+
 
 class App(MaintenancePages):
     BTN_STYLES = {
@@ -153,6 +160,46 @@ class App(MaintenancePages):
             save_settings(onboarding_done=True, first_scan_done=True, simple_mode=False)
 
     def _on_close(self):
+        """Fechar a janela deixa o PC Turbo perto do relógio; "Sair" no menu do ícone fecha de verdade."""
+        if IS_WIN and SETTINGS.get("close_to_tray", True) and self._to_tray(): return
+        self._quit()
+
+    def _to_tray(self):
+        tray = getattr(self, "tray", None)
+        if tray is None:
+            ico = next((p for p in (resource_path("pc_turbo.ico"), resource_path(os.path.join("assets", "pc_turbo.ico"))) if os.path.isfile(p)), None)
+            self.tray = tray = TrayIcon(APP, ico, self._from_tray,
+                                        [("Abrir o PC Turbo", self._from_tray), ("Liberar memória", self._tray_ram),
+                                         ("Limpar temporários", self._tray_clean), None, ("Sair", self._quit)], self.ui)
+        def failed():   # o ícone não abriu: a janela volta, para o app não sumir sem jeito de abrir
+            write_log(f"ícone perto do relógio não abriu: {tray.error}"); self._from_tray()
+        try: tray.start(on_fail=failed)
+        except Exception as ex:
+            write_log(f"ícone perto do relógio falhou: {ex}"); return False
+        try: save_settings(geometry=self.root.geometry())
+        except Exception: pass
+        self.root.withdraw()
+        if not SETTINGS.get("tray_hint_seen"):
+            tray.balloon(APP, "Continuo aqui perto do relógio. Clique no ícone para abrir; botão direito para Sair.")
+            save_settings(tray_hint_seen=True)
+        return True
+
+    def _from_tray(self):
+        self.root.deiconify(); self.root.lift(); self.root.focus_force()
+
+    def _tray_clean(self):
+        def work():
+            items, freed = clean_temp_count(self.console)
+            self.tray.balloon("Limpeza feita", f"{items} itens removidos, {human(freed)} liberados.")
+        threading.Thread(target=work, daemon=True).start()
+
+    def _tray_ram(self):
+        def work():
+            r = release_ram_memory()
+            self.tray.balloon("Memória", f"A RAM livre subiu {int(r.get('freed_mb') or 0)} MB." if r.get("trimmed") else "O Windows não deixou liberar agora.")
+        threading.Thread(target=work, daemon=True).start()
+
+    def _quit(self):
         if getattr(self, "busy", False) and not messagebox.askyesno(
                 APP, "Há uma operação em andamento. Fechar agora pode deixá-la incompleta "
                      "(o histórico em Restauração permite desfazer o que já foi feito).\n\nSair mesmo assim?", parent=self.root):
@@ -161,6 +208,8 @@ class App(MaintenancePages):
             if hasattr(self,"monitor"): self.monitor.stop()
             save_settings(geometry=self.root.geometry(), last_page="painel")
         except Exception: pass
+        tray = getattr(self, "tray", None)
+        if tray: tray.stop()
         self.root.destroy()
 
     # -- monitor ao vivo -------------------------------------------------
@@ -231,6 +280,46 @@ class App(MaintenancePages):
                     self._usage_grid(canvas, left, top, right, bottom); graph["value"].configure(text="Aguardando…")
             except tk.TclError: pass
 
+    def empty_state(self, parent, icon, title, desc, button=None, icon_cmd=None, icon_tip=None):
+        """Tela vazia: ícone 3D grande, título, uma frase e (opcional) o botão do próximo passo.
+        Com icon_cmd o ícone vira botão: mãozinha, dica ao passar o mouse, clique e Enter/Espaço."""
+        bg = _bg_of(parent)
+        box = tk.Frame(parent, bg=bg); box.pack(fill="x", pady=(6, 6))
+        chip = self.icon_chip(box, icon, C["raised"], C["blue"], size=46); chip.pack(side="left", padx=(0, 16), anchor="n")
+        if icon_cmd:
+            chip.configure(cursor="hand2"); chip.bind("<Button-1>", lambda _e: icon_cmd())
+            keyboard_focusable(chip, icon_cmd, bg)
+            if icon_tip: Tooltip(chip, icon_tip)
+        txt = tk.Frame(box, bg=bg); txt.pack(side="left", fill="x", expand=True)
+        tk.Label(txt, text=title, bg=bg, fg=C["text"], font=(self.font, 12, "bold")).pack(anchor="w")
+        tk.Label(txt, text=desc, bg=bg, fg=C["dim"], font=(self.font, 9), wraplength=560, justify="left").pack(anchor="w", pady=(3, 0))
+        if button: self.btn(txt, button[0], "apply", button[1]).pack(anchor="w", pady=(10, 0))
+        return box
+
+    def _greeting(self, now=None):
+        """"Bom dia, Erick" + data, pela hora do PC."""
+        now = now or datetime.now(); h = now.hour
+        hi = "Bom dia" if 5 <= h < 12 else "Boa tarde" if 12 <= h < 18 else "Boa noite"
+        dias = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+        meses = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+        return f"{hi}, {self._user_name()}", f"{dias[now.weekday()]}, {now.day} de {meses[now.month - 1]}"
+
+    def _render_summary_pills(self):
+        """Resumo em etiquetas embaixo da saudação: saúde, melhorias seguras que faltam e o Defender (se já foi lido)."""
+        host = getattr(self, "summary_pills", None)
+        if not host or not host.winfo_exists(): return
+        for w in host.winfo_children(): w.destroy()
+        score = self._health_snapshot()[0]
+        pills = [("PC saudável", C["ok"], "#123528", "check") if score >= 80 else ("Precisa de atenção", C["warn"], "#402A16", "dot")]
+        pend = sum(1 for t in self.tasks if t.level == "Seguro" and t.state is not True)
+        pills.append((f"{pend} melhoria{'s' if pend != 1 else ''} segura{'s' if pend != 1 else ''}", C["warn"], "#402A16", "dot") if pend else ("Tudo otimizado", C["ok"], "#123528", "check"))
+        d = getattr(self, "defender_result", None)
+        if d:
+            kind, label, _ = defender_verdict(d)
+            pills.append(("Defender em dia", C["blue"], "#173A5E", "check") if kind == "ok" else (label[:32], C["risk"], "#4A1A22", "dot"))
+        for text, fg, fill, mark in pills:
+            pill_tag(host, text, fg, C["bg"], fill=fill, font=(self.font, 9, "bold"), mark=mark).pack(side="left", padx=(0, 8))
+
     def _usage_grid(self, canvas, left, top, right, bottom):
         for pct in (0, 25, 50, 75, 100):
             y = bottom - (bottom - top) * pct / 100
@@ -241,25 +330,33 @@ class App(MaintenancePages):
         box = tk.Frame(parent, bg=C["raised"]); box.pack(side="left", padx=(0, 18))
         row = tk.Frame(box, bg=C["raised"]); row.pack(anchor="w")
         badge = tk.Canvas(row, width=30, height=30, bg=C["raised"], highlightthickness=0)
-        badge.create_polygon(_round_pts(0, 0, 30, 30, 9), smooth=True, fill=C["border"], outline="")
-        draw_line_icon(badge, {"CPU": "cpu", "RAM": "ram"}.get(icon, icon), 15, 15, C["dim"]); badge.pack(side="left", padx=(0, 8))
+        key = {"CPU": "cpu", "RAM": "ram"}.get(icon, icon); tile = asset_img(f"{key}_30.png")
+        if tile: badge.create_image(15, 15, image=tile)
+        else:
+            badge.create_polygon(_round_pts(0, 0, 30, 30, 9), smooth=True, fill=C["border"], outline="")
+            draw_line_icon(badge, key, 15, 15, C["dim"])
+        badge.pack(side="left", padx=(0, 8))
         tk.Label(row, text=name, bg=C["raised"], fg=C["dim"], font=(self.font, 9, "bold")).pack(side="left", padx=(0, 6))
         val = tk.Label(row, text="—", bg=C["raised"], fg=C["text"], font=(self.font, 11, "bold"))
         val.pack(side="left")
         if action is not None:
             self.ram_release_btn = self.btn(row, "Liberar memória do app", "hero_ram", action, height=30, padx=12, width=None, pulse=True)
             self.ram_release_btn.pack(side="left", padx=(10, 0))
-        bar = tk.Canvas(box, width=165 if action is not None else 120, height=6, bg=C["border"], highlightthickness=0)
+        bw = 165 if action is not None else 120
+        bar = tk.Canvas(box, width=bw, height=12, bg=C["raised"], highlightthickness=0)
         bar.pack(anchor="w", pady=(4, 0))
-        fill = bar.create_rectangle(0, 0, 0, 6, fill=C["ok"], width=0)
-        return {"val": val, "bar": bar, "fill": fill}
+        # tubo: trilho afundado, cor com ponta redonda e um reflexo em cima
+        bar.create_line(6, 6, bw - 6, 6, width=11, capstyle="round", fill=_lerp_color(C["raised"], "#000000", 0.45))
+        fill = bar.create_line(6, 6, 6, 6, width=9, capstyle="round", fill=C["ok"])
+        shine = bar.create_line(7, 4, 7, 4, width=2, capstyle="round", fill=_lerp_color(C["ok"], "#FFFFFF", 0.5))
+        return {"val": val, "bar": bar, "fill": fill, "shine": shine, "w": bw}
 
     def _set_usage(self, chip, pct):
         color = C["ok"] if pct < 50 else (C["warn"] if pct < 80 else C["risk"])
         chip["val"].configure(text=f"{int(pct)}%", fg=color)
-        chip["bar"].itemconfig(chip["fill"], fill=color)
-        width=max(1, chip["bar"].winfo_width() or chip["bar"].cget("width") or 120)
-        chip["bar"].coords(chip["fill"], 0, 0, width * max(0, min(100, float(pct))) / 100, 6)
+        x = 6 + (chip["w"] - 12) * max(0, min(100, float(pct))) / 100
+        chip["bar"].itemconfig(chip["fill"], fill=color); chip["bar"].coords(chip["fill"], 6, 6, x, 6)
+        chip["bar"].itemconfig(chip["shine"], fill=_lerp_color(color, "#FFFFFF", 0.5)); chip["bar"].coords(chip["shine"], 7, 4, max(7, x - 2), 4)
 
     def release_ram(self):
         """Solicita ao Windows a liberação segura da memória de trabalho do próprio PC Turbo."""
@@ -399,8 +496,8 @@ class App(MaintenancePages):
         for i, cell in enumerate(grid.frame.winfo_children()):
             self.fade_widget(cell, delay=i * stagger, duration=260)
 
-    def toast(self, text, kind="ok"):
-        self.ui(lambda: self.toasts.show(text, kind))
+    def toast(self, text, kind="ok", icon=None, action=None):
+        self.ui(lambda: self.toasts.show(text, kind, icon=icon, action=action))
 
     def _cols(self):
         try: w = self.root.winfo_width()
@@ -486,9 +583,12 @@ class App(MaintenancePages):
         side = tk.Frame(self.root, bg=C["sidebar"], width=SIDEBAR_W)
         side.pack(side="left", fill="y"); side.pack_propagate(False); self.sidebar = side
         brand = tk.Frame(side, bg=C["sidebar"]); brand.pack(fill="x", padx=20, pady=(26, 18))
-        mark = tk.Canvas(brand, width=34, height=34, bg=C["sidebar"], highlightthickness=0)
+        logo3d = asset_img("logo3d_40.png")
+        mark = tk.Canvas(brand, width=40 if logo3d else 34, height=40 if logo3d else 34, bg=C["sidebar"], highlightthickness=0)
         self._brand_photo = None
-        try:
+        if logo3d: mark.create_image(20, 20, image=logo3d)
+        else:
+          try:
             small = resource_path(os.path.join("assets", "pc_turbo_icon_34.png"))
             brand_icon = small if os.path.exists(small) else resource_path(os.path.join("assets", "pc_turbo_icon.png"))
             if os.path.exists(brand_icon):
@@ -496,9 +596,9 @@ class App(MaintenancePages):
                 step = max(1, -(-source.width() // 34))   # arredonda para cima: a imagem nunca passa de 34 px e não é cortada
                 self._brand_photo = source.subsample(step, step) if step > 1 else source
                 mark.create_image(17, 17, image=self._brand_photo)
-        except Exception:
+          except Exception:
             self._brand_photo = None
-        if self._brand_photo is None:
+        if self._brand_photo is None and not logo3d:
             mark.create_oval(1, 1, 33, 33, outline=C["ember"], width=2)
             mark.create_text(17, 17, text="⚡", fill=C["ember"], font=(self.font, 15))
         mark.pack(side="left")
@@ -587,9 +687,16 @@ class App(MaintenancePages):
         bg = C["surface"]
         card = tk.Frame(self.page.master, bg=bg, highlightthickness=1, highlightbackground=C["ember"])
         top = tk.Frame(card, bg=bg); top.pack(fill="x", padx=22, pady=(18, 4))
-        spin = tk.Canvas(top, width=34, height=34, bg=bg, highlightthickness=0); spin.pack(side="left", padx=(0, 14))
-        spin.create_oval(4, 4, 30, 30, outline=C["border"], width=3)
-        arc = spin.create_arc(4, 4, 30, 30, start=90, extent=110, style="arc", outline=C["ember"], width=3)
+        disco, relogio = asset_img("giro_disco_56.png"), asset_img("relogio_24.png")
+        if disco:   # disco em relevo com o arco girando e o relógio 3D no meio
+            spin = tk.Canvas(top, width=56, height=56, bg=bg, highlightthickness=0); spin.pack(side="left", padx=(0, 14))
+            spin.create_image(28, 28, image=disco)
+            arc = spin.create_arc(6.5, 6.5, 49.5, 49.5, start=90, extent=110, style="arc", outline=C["ember"], width=5)
+            if relogio: spin.create_image(28, 28, image=relogio)
+        else:
+            spin = tk.Canvas(top, width=34, height=34, bg=bg, highlightthickness=0); spin.pack(side="left", padx=(0, 14))
+            spin.create_oval(4, 4, 30, 30, outline=C["border"], width=3)
+            arc = spin.create_arc(4, 4, 30, 30, start=90, extent=110, style="arc", outline=C["ember"], width=3)
         txt = tk.Frame(top, bg=bg); txt.pack(side="left", fill="x")
         tk.Label(txt, text=title, bg=bg, fg=C["text"], font=(self.font, 12, "bold")).pack(anchor="w")
         step = tk.Label(txt, text="Começando…", bg=bg, fg=C["dim"], font=(self.font, 9), wraplength=320, justify="left")
@@ -1019,18 +1126,23 @@ class App(MaintenancePages):
             self._search_entry.focus_set(); return "break"
         items = build_search_items(self.tasks, SERVICE_CATALOG)
         # Painel dentro da própria janela (e não uma janela sem borda): no Windows, janela sem borda não recebe o teclado.
-        w = tk.Frame(self.root, bg=C["border"]); self._search_win = w
-        W, H = 620, 476
+        # Cartão arredondado com borda clara, por cima da página
+        w = Card(self.root, bg=C["surface"], border=_lerp_color(C["border"], C["primary"], 0.55), radius=18, pad=6, outer_bg=C["bg"]); self._search_win = w
+        W, H = 620, 500
         w.place(relx=0.5, y=96, anchor="n", width=W, height=H); w.lift()
-        inner = tk.Frame(w, bg=C["surface"]); inner.pack(fill="both", expand=True, padx=1, pady=1)
-        top = tk.Frame(inner, bg=C["surface"]); top.pack(fill="x", padx=18, pady=(16, 14))
-        ic = tk.Canvas(top, width=26, height=26, bg=C["surface"], highlightthickness=0); draw_line_icon(ic, "busca", 13, 13, C["dim"]); ic.pack(side="left")
+        inner = w.content
+        top = tk.Frame(inner, bg=C["surface"]); top.pack(fill="x", padx=14, pady=(10, 12))
+        ic = tk.Canvas(top, width=26, height=26, bg=C["surface"], highlightthickness=0)
+        lupa = asset_img("buscar_26.png")
+        if lupa: ic.create_image(13, 13, image=lupa)
+        else: draw_line_icon(ic, "busca", 13, 13, C["dim"])
+        ic.pack(side="left")
         var = tk.StringVar()
         entry = tk.Entry(top, textvariable=var, bg=C["surface"], fg=C["text"], insertbackground=C["text"], relief="flat", bd=0,
                          highlightthickness=0, font=(self.font, 14))
         entry.pack(side="left", fill="x", expand=True, padx=(10, 10)); self._search_entry = entry
-        tk.Label(top, text="Esc", bg=C["raised"], fg=C["faint"], font=(self.font, 9, "bold"), padx=6, pady=2).pack(side="right")
-        tk.Frame(inner, bg=C["border"], height=1).pack(fill="x")
+        pill_tag(top, "Esc", C["faint"], C["surface"], fill=C["raised"], font=(self.font, 9, "bold")).pack(side="right")
+        tk.Frame(inner, bg=C["border"], height=1).pack(fill="x", padx=10)
         tk.Label(inner, text="↑ ↓ escolhe   Enter abre   Esc fecha", bg=C["surface"], fg=C["faint"], font=(self.font, 9)).pack(side="bottom", anchor="w", padx=20, pady=(0, 10))
         lst = tk.Frame(inner, bg=C["surface"]); lst.pack(fill="both", expand=True, padx=8, pady=8)
         st = {"res": [], "sel": 0, "rows": []}
@@ -1043,8 +1155,9 @@ class App(MaintenancePages):
         def highlight(i):
             if not st["rows"]: return
             st["sel"] = i % len(st["rows"])
-            for j, widgets in enumerate(st["rows"]):
+            for j, (cv, *widgets) in enumerate(st["rows"]):
                 bg = C["raised"] if j == st["sel"] else C["surface"]
+                cv.itemconfig("hl", fill=bg)   # fundo arredondado da linha
                 for wd in widgets: wd.configure(bg=bg)
         def choose(i=None):
             if not st["res"]: return "break"
@@ -1060,15 +1173,24 @@ class App(MaintenancePages):
                          bg=C["surface"], fg=C["dim"], font=(self.font, 10), wraplength=540, justify="left").pack(anchor="w", padx=12, pady=14)
                 return
             for i, it in enumerate(st["res"]):
-                row = tk.Frame(lst, bg=C["surface"], cursor="hand2"); row.pack(fill="x", pady=1)
-                chip = tk.Canvas(row, width=30, height=30, bg=C["surface"], highlightthickness=0)
-                chip.create_polygon(_round_pts(0, 0, 30, 30, 9), smooth=True, fill=C["border"], outline="")
-                draw_line_icon(chip, it["icon"], 15, 15, C["dim"]); chip.pack(side="left", padx=(10, 12), pady=6)
+                cv = tk.Canvas(lst, height=44, bg=C["surface"], highlightthickness=0, cursor="hand2"); cv.pack(fill="x", pady=1)
+                row = tk.Frame(cv, bg=C["surface"], cursor="hand2")
+                def fit(e, cv=cv, row=row):
+                    cv.delete("hl"); cv.create_polygon(_round_pts(0, 0, e.width, 44, 12), smooth=True, fill=row.cget("bg"), outline="", tags="hl")
+                    cv.tag_lower("hl"); cv.coords("body", 10, 2); cv.itemconfig("body", width=e.width - 20, height=40)
+                cv.create_window(10, 2, window=row, anchor="nw", tags="body"); cv.bind("<Configure>", fit)
+                chip = tk.Canvas(row, width=34, height=34, bg=C["surface"], highlightthickness=0)
+                menu = asset_img(f"{it['icon']}_32.png", "menu") if it["kind"] == "page" and it["where"] == "Tela" else None
+                if menu: chip.create_image(17, 17, image=menu)   # telas: o mesmo ícone do menu lateral
+                elif not put_tile3d(chip, TASK_ICON.get(it["key"], it["icon"]) if it["kind"] == "task" else it["icon"], 34):   # ajuste: o ícone do que ele mexe
+                    chip.create_polygon(_round_pts(2, 2, 32, 32, 9), smooth=True, fill=C["border"], outline="")
+                    draw_line_icon(chip, it["icon"], 17, 17, C["dim"])
+                chip.pack(side="left", padx=(0, 12), pady=3)
                 title = tk.Label(row, text=it["title"], bg=C["surface"], fg=C["text"], font=(self.font, 10, "bold"), anchor="w")
                 title.pack(side="left")
-                where = tk.Label(row, text=it["where"], bg=C["surface"], fg=C["faint"], font=(self.font, 9)); where.pack(side="right", padx=12)
-                st["rows"].append((row, chip, title, where))
-                for wd in (row, chip, title, where):
+                where = tk.Label(row, text=it["where"], bg=C["surface"], fg=C["faint"], font=(self.font, 9)); where.pack(side="right", padx=(12, 2))
+                st["rows"].append((cv, row, chip, title, where))
+                for wd in (cv, row, chip, title, where):
                     wd.bind("<Button-1>", lambda _e, i=i: choose(i)); wd.bind("<Enter>", lambda _e, i=i: highlight(i))
             highlight(0)
         def outside(ev):
@@ -1508,9 +1630,11 @@ class App(MaintenancePages):
     def page_painel(self):
         head=tk.Frame(self.page.body,bg=C['bg']); head.pack(fill='x',padx=34,pady=(30,4))
         top=tk.Frame(head,bg=C['bg']); top.pack(fill='x')
-        self.hello_label=tk.Label(top,text=f'Olá, {self._user_name()}.',bg=C['bg'],fg=C['text'],font=(self.font,26,'bold')); self.hello_label.pack(side='left')
+        hello,date=self._greeting()
+        self.hello_label=tk.Label(top,text=hello,bg=C['bg'],fg=C['text'],font=(self.font,26,'bold')); self.hello_label.pack(side='left')
+        tk.Label(top,text=date,bg=C['bg'],fg=C['faint'],font=(self.font,11)).pack(side='left',padx=(14,0),pady=(12,0))
         self.active_badge=tk.Label(top,text='Pronto para verificar',bg=C['raised'],fg=C['blue'],font=(self.font,9,'bold'),padx=10,pady=4); self.active_badge.pack(side='right')
-        tk.Label(head,text='Diagnóstico, recomendações e otimizações em um único lugar.',bg=C['bg'],fg=C['dim'],font=(self.font,10)).pack(anchor='w',pady=(6,0))
+        self.summary_pills=tk.Frame(head,bg=C['bg']); self.summary_pills.pack(anchor='w',pady=(10,0)); self._render_summary_pills()
         hero=self.surface(pad=20,pady=(16,7),bg=C['raised'],hover=C['ember'])
         row=tk.Frame(hero,bg=C['raised']); row.pack(fill='x')
         left=tk.Frame(row,bg=C['raised']); left.pack(side='left',fill='both',expand=True)
@@ -1587,6 +1711,38 @@ class App(MaintenancePages):
                 self._home_checking = False
                 self.ui(lambda: self.current_page == "inicio" and self.show("inicio"))
         threading.Thread(target=work, daemon=True).start()
+
+    def _score_history_card(self, parent):
+        """Gráfico pequeno com a nota de cada dia (últimos 30 dias em que o Início foi aberto)."""
+        hist = (SETTINGS.get("score_history") or [])[-30:]
+        card = Card(parent, bg=C["surface"], pad=18, outer_bg=C["bg"]); box = card.content
+        tk.Label(box, text="Nota nos últimos dias", bg=C["surface"], fg=C["text"], font=(self.display_font, 13, "bold")).pack(anchor="w")
+        W, H = 250, 110
+        cv = tk.Canvas(box, width=W, height=H, bg=C["surface"], highlightthickness=0); cv.pack(pady=(10, 0))
+        if len(hist) < 2:
+            tk.Label(box, text="A linha aparece a partir do segundo dia\nque você abrir o PC Turbo.", bg=C["surface"], fg=C["dim"],
+                     font=(self.font, 9), justify="left").pack(anchor="w", pady=(4, 0))
+            cv.configure(height=1); return card
+        lo, hi = max(0, min(v for _, v in hist) - 10), min(100, max(v for _, v in hist) + 10)
+        x = lambda i: 8 + (W - 16) * i / (len(hist) - 1)
+        y = lambda v: 12 + (H - 34) * (1 - (v - lo) / max(1, hi - lo))
+        P = smooth_points([(x(i), y(v)) for i, (_, v) in enumerate(hist)])
+        bottom = H - 22; ymin = min(py for _, py in P)
+        for j in range(8):   # área em degradê, como os gráficos do Painel
+            y0 = ymin + (bottom - ymin) * j / 8; y1 = ymin + (bottom - ymin) * (j + 1) / 8
+            pts = [v for px, py in P for v in (px, min(max(py, y0), y1))] + [P[-1][0], y1, P[0][0], y1]
+            cv.create_polygon(*pts, fill=_lerp_color(C["surface"], C["ember"], 0.35 * (1 - j / 8) + 0.03), outline="")
+        flat = [v for p in P for v in p]
+        cv.create_line(*flat, fill=_lerp_color(C["surface"], C["ember"], 0.25), width=7, capstyle="round", joinstyle="round")
+        cv.create_line(*flat, fill=C["ember_hi"], width=2.5, capstyle="round", joinstyle="round")
+        ex, ey = P[-1]; cv.create_oval(ex - 4, ey - 4, ex + 4, ey + 4, fill="#FFFFFF", outline="")
+        d0, d1 = hist[0][0], hist[-1][0]
+        cv.create_text(8, H - 6, text=f"{d0[8:10]}/{d0[5:7]}", anchor="w", fill=C["faint"], font=(self.font, 8))
+        cv.create_text(W - 8, H - 6, text="hoje" if d1 == datetime.now().strftime("%Y-%m-%d") else f"{d1[8:10]}/{d1[5:7]}", anchor="e", fill=C["faint"], font=(self.font, 8))
+        delta = hist[-1][1] - hist[0][1]
+        tk.Label(box, text=(f"Subiu {delta} pontos" if delta > 0 else f"Caiu {-delta} pontos" if delta < 0 else "Estável") + f" em {len(hist)} dias",
+                 bg=C["surface"], fg=C["ok"] if delta > 0 else C["warn"] if delta < 0 else C["dim"], font=(self.font, 9, "bold")).pack(anchor="w", pady=(4, 0))
+        return card
 
     def _speedometer(self, parent, score, size=400):
         """Velocímetro minimalista: disco em relevo (assets/velocimetro_disco.png) com o arco da nota em volta.
@@ -1674,6 +1830,10 @@ class App(MaintenancePages):
         hero.grid_columnconfigure((0, 1, 2), weight=1, uniform="hero")
         score = self._current_score() if self._home_checked else None
         self._speedometer(hero, score).grid(row=0, column=1)
+        if score is not None:
+            hist = score_history_add(SETTINGS.get("score_history") or [], datetime.now().strftime("%Y-%m-%d"), score)
+            if hist != SETTINGS.get("score_history"): save_settings(score_history=hist)
+        self._score_history_card(hero).grid(row=0, column=0, sticky="e", padx=(0, 32))
         card = Card(hero, bg=C["surface"], pad=20, outer_bg=C["bg"]); card.grid(row=0, column=2, sticky="w", padx=(32, 0))
         info = card.content
         self._overview_live_labels = {}
@@ -1832,7 +1992,7 @@ class App(MaintenancePages):
             if hasattr(self,'hero_sub') and self.hero_sub and self.hero_sub.winfo_exists(): self.hero_sub.configure(text='Clique em Verificar para analisar o Windows e revisar as melhorias sugeridas.')
             return
         if hasattr(self,'active_badge') and self.active_badge and self.active_badge.winfo_exists(): self.active_badge.configure(text=f'{act} ativos · {pend} pendentes',fg=(C['ok'] if pend<3 else C['blue']))
-        if hasattr(self,'hello_label') and self.hello_label and self.hello_label.winfo_exists(): self.hello_label.configure(text=f'Olá, {self._user_name()}.')
+        if hasattr(self,'hello_label') and self.hello_label and self.hello_label.winfo_exists(): self.hello_label.configure(text=self._greeting()[0]); self._render_summary_pills()
         if hasattr(self,'gauge') and self.gauge and self.gauge.winfo_exists(): self.gauge.set(self._health_snapshot()[0],label='estado')
         if hasattr(self,'hero_sub') and self.hero_sub and self.hero_sub.winfo_exists():
             recs=self._recommendations(); self.hero_sub.configure(text=('Diagnóstico básico concluído. Nenhuma recomendação pendente foi encontrada.' if not recs else f'Foram encontradas {len(recs)} recomendações. Revise cada uma antes de aplicar alterações.'))
@@ -2017,7 +2177,7 @@ class App(MaintenancePages):
         if group == "limpeza": self._build_cleanup_section(self.page.body)
         if group == "sistema":
             self._build_disk_section(self.page.body); self._build_battery_section(self.page.body)
-        if group == "limpeza": self._build_space_section(self.page.body); self._build_duplicates_section(self.page.body)
+        if group == "limpeza": self._build_space_section(self.page.body); self._build_duplicates_section(self.page.body); self._build_auto_clean_section(self.page.body)
         if group == "rede": self._build_net_test_section(self.page.body); self._build_net_repair_section(self.page.body)
         tasks = [t for t in self.tasks if t.group == group]
         self.render_applied_summary(self.page.body, tasks)
@@ -2058,7 +2218,8 @@ class App(MaintenancePages):
             tk.Label(info, text=d["name"], bg=C["raised"], fg=C["text"], font=(self.font, 10, "bold"), anchor="w").pack(anchor="w")
             tk.Label(info, text=f"{disk_kind_label(d)}   {disk_details(d, admin)}", bg=C["raised"], fg=C["faint"], font=(self.font, 9), anchor="w").pack(anchor="w", pady=(2, 0))
             if note: tk.Label(info, text=note, bg=C["raised"], fg=fg, font=(self.font, 9), wraplength=560, justify="left").pack(anchor="w", pady=(4, 0))
-            pill_tag(row, label, fg, bg=C["raised"], fill=fill, font=(self.font, 9, "bold")).pack(side="right", padx=14)
+            pill_tag(row, label, fg, bg=C["raised"], fill=fill, font=(self.font, 9, "bold"), mark=("check" if kind == "ok" else "dot" if kind in ("warn", "err") else None)).pack(side="right", padx=14)
+        if busy: self._skeleton(box, max(1, len(disks or [])))
         self._disk_speed_rows(box)
 
     def _build_programs_section(self, parent):
@@ -2264,7 +2425,6 @@ class App(MaintenancePages):
         head = tk.Frame(box, bg=C["surface"]); head.pack(fill="x")
         self.icon_chip(head, "jogos", "#123528", C["ok"]).pack(side="left", padx=(0, 12))
         tk.Label(head, text="Meus jogos otimizados", bg=C["surface"], fg=C["text"], font=(self.font, 14, "bold")).pack(side="left")
-        self.btn(head, "Adicionar jogo", "info", self.add_custom_game, big=True).pack(side="right")
         self.games_grid_host = tk.Frame(box, bg=C["surface"]); self.games_grid_host.pack(fill="x", pady=(12, 0))
         self._render_custom_games()
         tk.Frame(self.page.body, bg=C["bg"], height=14).pack()
@@ -2309,14 +2469,15 @@ class App(MaintenancePages):
         if not save_games(games+[game]):
             if action_id: JOURNAL.undo_action(action_id,self.console)
             messagebox.showerror(APP,"Não foi possível salvar o jogo na lista.",parent=self.root); return
-        self._render_custom_games(); self.toast(f"{exe_name} adicionado. {msg}","ok")
+        self._render_custom_games(); self.toast(f"{exe_name} adicionado. {msg}","ok",icon="jogos")
 
     def _render_custom_games(self):
         if not hasattr(self, "games_grid_host") or not self.games_grid_host.winfo_exists(): return
         for w in self.games_grid_host.winfo_children(): w.destroy()
         games = load_games()
         if not games:
-            tk.Label(self.games_grid_host, text="Nenhum jogo adicionado ainda. Clique em Adicionar Jogo e escolha o .exe.", bg=C["surface"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w", pady=6)
+            self.empty_state(self.games_grid_host, "mais", "Nenhum jogo ainda", "Clique no + e escolha o .exe do jogo: ele ganha prioridade e o foco fica na partida.",
+                             icon_cmd=self.add_custom_game, icon_tip="Adicionar jogo")
             return
         grid = CardGrid(self.games_grid_host, self._cols_current, bg=C["surface"])
         for g in games:
@@ -2348,6 +2509,10 @@ class App(MaintenancePages):
                     self._render_custom_games(); self.toast("Jogo removido e alterações revertidas.","ok")
                 self.btn(cell, "Remover", "danger_ghost", remove).pack(side="right")
             grid.add(build)
+        def build_add(cell):   # último cartão: o + para adicionar mais um (o botão do canto saiu)
+            card = Card(cell, bg=C["raised"], hover_border=C["ok"], pad=14, outer_bg=C["surface"]); card.pack(fill="both", expand=True)
+            self.empty_state(card.content, "mais", "Adicionar outro jogo", "Clique no + e escolha o .exe.", icon_cmd=self.add_custom_game, icon_tip="Adicionar jogo")
+        grid.add(build_add)
         grid.pack(fill="x")
         self.reveal_grid(grid)
 
@@ -2361,10 +2526,11 @@ class App(MaintenancePages):
         tiles.grid_columnconfigure((0, 1, 2), weight=1, uniform="svc")
         self._svc_tiles = []
         for col in range(3):
-            card = Card(tiles, bg=C["raised"], pad=14, outer_bg=C["surface"]); card.grid(row=0, column=col, sticky="nsew", padx=(0, 10))
+            card = Card(tiles, bg=C["raised"], border="#3A3860", pad=14, outer_bg=C["surface"]); card.grid(row=0, column=col, sticky="nsew", padx=(0, 10))
+            stripe = tk.Frame(card.content, bg=C["border"], width=4); stripe.pack(side="left", fill="y", padx=(0, 12))
             num = tk.Label(card.content, text="…", bg=C["raised"], fg=C["text"], font=(self.display_font, 24, "bold")); num.pack(anchor="w")
             cap = tk.Label(card.content, text="", bg=C["raised"], fg=C["dim"], font=(self.font, 9)); cap.pack(anchor="w")
-            self._svc_tiles.append((num, cap))
+            self._svc_tiles.append((num, cap, stripe))
         self.services_host = tk.Frame(self.page.body, bg=C["bg"]); self.services_host.pack(fill="x")
         self._render_service_list()
         tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
@@ -2376,9 +2542,9 @@ class App(MaintenancePages):
         snap = svc_running_all()
         disabled = sum(1 for e in SERVICE_CATALOG if svc_start_type(e[0]) == 4)
         colors = {"blue": C["blue"], "dim": C["text"], "ok": C["ok"]}
-        for (num, cap), (big, text, color) in zip(getattr(self, "_svc_tiles", []),
+        for (num, cap, stripe), (big, text, color) in zip(getattr(self, "_svc_tiles", []),
                                                   services_summary(running_count(snap) if snap else None, SETTINGS.get("services_opt"), disabled, len(SERVICE_CATALOG))):
-            try: num.configure(text=big, fg=colors[color]); cap.configure(text=text)
+            try: num.configure(text=big, fg=colors[color]); cap.configure(text=text); stripe.configure(bg=colors[color] if color != "dim" else C["dim"])
             except tk.TclError: pass
         for e in SERVICE_CATALOG: grid.add(lambda cell, e=e: self.service_card(cell, e, snap))
         grid.pack(fill="x", padx=28, pady=(6, 6))
@@ -2445,7 +2611,8 @@ class App(MaintenancePages):
                 JOURNAL.end_action(action_id,"completed",msg)
             except Exception as ex:
                 ok=False; msg=f"Falha: {ex}"; JOURNAL.end_action(action_id,"failed",msg); self.console(f"falhou      {name}: {ex}")
-            self.busy=False; self.ui(lambda:self._rerender("servicos")); self.toast(msg,"ok" if ok else "warn")
+            self.busy=False; self.ui(lambda:self._rerender("servicos"))
+            self.toast(msg,"ok" if ok else "warn",icon="servicos",action=(("Desfazer",lambda a=action_id:self.undo_action(a)) if ok and cur!=4 else None))
         threading.Thread(target=work,daemon=True).start()
 
     def _save_services_opt(self, before):
@@ -2648,7 +2815,8 @@ class App(MaintenancePages):
                     self.toast(
                         f"{changed} serviços desativados." +
                         (f" {failures} falharam." if failures else ""),
-                        "ok" if not failures else "warn"
+                        "ok" if not failures else "warn", icon="servicos",
+                        action=("Desfazer", lambda a=action_id: self.undo_action(a)) if changed else None
                     )
                 self.ui(finish_services)
             except Exception as ex:
@@ -2717,7 +2885,7 @@ class App(MaintenancePages):
         except Exception as ex: self.console(f"falha ao migrar itens de inicialização: {ex}")
         items = self._startup_items()
         if not items:
-            tk.Label(self.startup_grid_host, text="Nenhum item de inicialização encontrado no registro.", bg=C["surface"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w", pady=10)
+            self.empty_state(self.startup_grid_host, "inicializacao", "Nada abre junto com o Windows", "Nenhum item de inicialização foi encontrado no registro.")
             return
         grid = CardGrid(self.startup_grid_host, self._cols_current, bg=C["surface"])
         for it in items: grid.add(lambda cell, it=it: self.startup_card(cell, it))
@@ -2785,7 +2953,7 @@ class App(MaintenancePages):
             JOURNAL.end_action(action_id,"completed","Item de inicialização alterado")
             self.startup_count=sum(1 for x in self._startup_items() if not x.get("disabled"))
             self._load_startup_items(); self._refresh_state()
-            self.toast(("Item ativado." if item["disabled"] else "Item desativado."),"ok")
+            self.toast(("Item ativado." if item["disabled"] else "Item desativado."),"ok",icon="inicializacao",action=("Desfazer",lambda a=action_id:self.undo_action(a)))
         except Exception as ex:
             JOURNAL.end_action(action_id,"failed",str(ex)); self.console(f"falhou      inicialização: {ex}"); self.toast("Não foi possível alterar o item de inicialização.","warn")
         finally:
@@ -3245,7 +3413,7 @@ class App(MaintenancePages):
         footer=tk.Frame(w,bg=C['raised'],highlightbackground=C['border'],highlightthickness=1,height=70); self._dock_footer(footer); footer.pack_propagate(False)
         if action_id: self.btn(footer,'Ver histórico','info',lambda:(w.destroy(),self.show('restauracao')),big=True).pack(side='right',padx=12,pady=12)
         self.btn(footer,'Fechar','apply',w.destroy,big=True).pack(side='right',padx=6,pady=12)
-        if action_id and title==ONE_CLICK_LABEL and okc: self.btn(footer,'Desfazer tudo','danger_strong',lambda aid=action_id:(w.destroy(),self.undo_action(aid)),big=True).pack(side='left',padx=12,pady=12)
+        if action_id and okc: self.btn(footer,'Desfazer tudo' if title==ONE_CLICK_LABEL or okc>1 else 'Desfazer','danger_strong',lambda aid=action_id:(w.destroy(),self.undo_action(aid)),big=True).pack(side='left',padx=12,pady=12)
 
     def ask_main_yes_no(self, text):
         """Pergunta sim/não na thread da interface e espera a resposta (para usar dentro de threads de trabalho)."""

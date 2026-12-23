@@ -43,7 +43,8 @@ def install_crash_handlers(root):
 def main():
     if "--self-test" in sys.argv: raise SystemExit(self_test())
     ensure_dirs()
-    if "--uninstall" in sys.argv: return uninstall_flow()   # chamado por Configurações > Aplicativos; não precisa de administrador
+    if "--uninstall" in sys.argv: return uninstall_flow()
+    if "--auto-clean" in sys.argv: return auto_clean_run()   # tarefa agendada: limpa sem abrir janela e sem pedir administrador   # chamado por Configurações > Aplicativos; não precisa de administrador
     write_log(f"abrindo {VERSION} · admin={is_admin()} · {sys.executable}")
     if REDIRECT_SID: write_log("aberto com a senha de outro administrador: ajustes de usuário vão para a conta de origem")
     if IS_WIN:
@@ -77,6 +78,12 @@ def main():
             except Exception: pass
     App(root)
     root.mainloop()
+
+def auto_clean_run():
+    """Limpeza semanal pela tarefa agendada: só os temporários (o mesmo de "Limpar arquivos temporários"). O resultado aparece ao abrir o app."""
+    items, freed = clean_temp_count(write_log)
+    save_settings(last_auto_clean={"at": datetime.now().isoformat(timespec="seconds"), "items": items, "bytes": freed, "seen": False})
+    write_log(f"limpeza semanal: {items} itens, {human(freed)}")
 
 def uninstall_flow():
     """Desinstalar pelo Windows: confirma, pergunta sobre os dados e tira atalhos, registro e a pasta do programa."""

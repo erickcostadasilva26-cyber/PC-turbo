@@ -106,6 +106,15 @@ def self_test():
     check("ícones 3D: cada otimização tem o ícone do que ela mexe", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{task_icon(t)}_{n}.png")))
           for t in build_tasks() for n in (34, 36, 40, 46)) and task_icon(next(t for t in build_tasks() if t.id == "xbox")) == "xbox")
     check("gráficos: curva suave passa pelos pontos", lambda: (lambda P: P[0] == (0, 0) and P[-1] == (20, 5) and (10, 10) in P and len(P) == 9)(smooth_points([(0, 0), (10, 10), (20, 5)])))
+    check("3D: logo, medidor, giro, presente e ícones de CPU/RAM existem", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", n))) for n in
+          ("logo3d_40.png", "medidor_disco_122.png", "giro_disco_56.png", "relogio_24.png", "presente_64.png", "cpu_30.png", "ram_30.png")))
+    check("saudação: muda com a hora e mostra a data em português", lambda: (lambda g: g(datetime(2026, 12, 23, 9))[0].startswith("Bom dia") and g(datetime(2026, 12, 23, 15))[0].startswith("Boa tarde")
+          and g(datetime(2026, 12, 23, 22))[0].startswith("Boa noite") and g(datetime(2026, 12, 23, 9))[1] == "quarta, 23 de dezembro")(lambda n: App._greeting(type("A", (), {"_user_name": lambda s: "Erick"})(), n)))
+    check("avisos: ícones 3D de ok, atenção, erro e informação existem", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_34.png"))) for k in ("check", "aviso", "erro", "info")))
+    check("nota: histórico guarda um valor por dia e só 30 dias", lambda: score_history_add([["2026-12-22", 70]], "2026-12-22", 80) == [["2026-12-22", 80]]
+          and len(score_history_add([[f"2026-11-{d:02d}", 50] for d in range(1, 31)], "2026-12-01", 60)) == 30 and score_history_add([], "2026-12-01", 60)[-1] == ["2026-12-01", 60])
+    check("limpeza semanal: atrasada depois de 8 dias ou sem data", lambda: auto_clean_due(None, datetime(2026, 12, 23)) and auto_clean_due("2026-12-10T12:00:00", datetime(2026, 12, 23))
+          and not auto_clean_due("2026-12-21T12:00:00", datetime(2026, 12, 23)))
     check("busca: lupa 3D da barra lateral existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "icons3d", "buscar_26.png"))))
     check("velocímetro: imagem do disco existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "velocimetro_disco.png"))))
     check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))
@@ -405,7 +414,7 @@ def self_test():
           and _first("reparar rede") == "Reparar a rede" and _first("internet parou") == "Reparar a rede")
     check("busca: lixo sem sentido e vazio não acham nada", lambda: search_items("xqzwv", _items) == [] and search_items("   ", _items) == [])
     check("busca: todas as palavras precisam bater e no máximo 8", lambda: search_items("limpeza xqzwv", _items) == [] and len(search_items("a", _items)) <= 8)
-    check("busca: todo ícone existe no desenho", lambda: all(i["icon"] in {k for k, _, _ in GROUPS} | {"ferramentas", "disco", "atualizar", "check", "busca", "analise", "impressora", "wifi", "bateria"} for i in _items))
+    check("busca: todo ícone existe no desenho", lambda: all(i["icon"] in {k for k, _, _ in GROUPS} | {"ferramentas", "disco", "atualizar", "check", "busca", "analise", "impressora", "wifi", "bateria", "escudo", "documento", "copias"} for i in _items))
     # Reparo do Windows: leitura da saída do SFC (pt-BR e inglês) e o resumo final
     _sfc_pt_ok = "A Proteção de Recursos do Windows não encontrou nenhuma violação de integridade."
     _sfc_pt_fix = "A Proteção de Recursos do Windows encontrou arquivos corrompidos e os reparou com êxito.\nPara fazer reparos online, os detalhes estão incluídos no arquivo de log do CBS"

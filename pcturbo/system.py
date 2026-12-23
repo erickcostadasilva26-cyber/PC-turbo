@@ -396,10 +396,28 @@ def history_numbers(actions, freed_total):
     return {"freed": int(freed_total or 0), "changes": changes, "undoable": undoable, "runs": len(actions)}
 
 def clean_temp(log):
+    ti, tf = clean_temp_count(log)
+    return True, f"{ti} itens removidos, {human(tf)} liberados."
+
+AUTO_CLEAN_TASK = "PC Turbo - limpeza semanal"
+
+def auto_clean_set(exe, on):
+    """Liga/desliga a tarefa agendada do Windows que roda "PC Turbo --auto-clean" toda segunda ao meio-dia. Devolve True se deu certo."""
+    if on: code, _ = run(["schtasks", "/Create", "/TN", AUTO_CLEAN_TASK, "/TR", f'"{exe}" --auto-clean', "/SC", "WEEKLY", "/D", "MON", "/ST", "12:00", "/F"], timeout=30)
+    else: code, _ = run(["schtasks", "/Delete", "/TN", AUTO_CLEAN_TASK, "/F"], timeout=30)
+    return code == 0
+
+def auto_clean_due(last_iso, now, days=8):
+    """True se a última limpeza automática foi há mais de `days` dias (ou nunca): o PC estava desligado na hora marcada."""
+    try: return (now - datetime.fromisoformat(last_iso)).days >= days
+    except (TypeError, ValueError): return True
+
+def clean_temp_count(log):
+    """Limpa as pastas de temporários e devolve (itens, bytes)."""
     ti = tf = 0
     for path, label in [(tempfile.gettempdir(), "temporários do usuário"), (os.path.join(os.getenv("WINDIR", r"C:\Windows"), "Temp"), "temporários do Windows"), (os.path.join(os.getenv("LOCALAPPDATA", ""), "Microsoft", "Windows", "INetCache"), "cache da internet"), (os.path.join(os.getenv("LOCALAPPDATA", ""), "CrashDumps"), "despejos de falha")]:
         i, f = purge_dir(path, log, label); ti += i; tf += f
-    return True, f"{ti} itens removidos, {human(tf)} liberados."
+    return ti, tf
 
 def wu_busy():
     """True se o Windows Update está trabalhando ou espera reinício (aí o cache não pode ser apagado)."""

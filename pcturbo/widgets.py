@@ -59,13 +59,22 @@ def round_rect(cv, x1, y1, x2, y2, r, fill="", outline="", width=1, tags=()):
         cv.create_line(x1 + r, y1, x2 - r, y1, **L); cv.create_line(x1 + r, y2, x2 - r, y2, **L)
         cv.create_line(x1, y1 + r, x1, y2 - r, **L); cv.create_line(x2, y1 + r, x2, y2 - r, **L)
 
-def pill_tag(parent, text, fg, bg, fill=None, font=("Segoe UI", 8, "bold")):
-    """Etiqueta em formato de pílula (cantos totalmente arredondados)."""
+def pill_tag(parent, text, fg, bg, fill=None, font=("Segoe UI", 8, "bold"), mark=None):
+    """Etiqueta em formato de pílula (cantos totalmente arredondados).
+    mark="check" põe um visto (estado bom); mark="dot" um ponto aceso (erro, alerta, rodando); com mark ganha borda."""
     f = tkfont.Font(family=font[0], size=font[1], weight=font[2] if len(font) > 2 else "normal")
-    w, h = f.measure(text) + 20, f.metrics("linespace") + 8
+    extra = 14 if mark else 0
+    w, h = f.measure(text) + 20 + extra, f.metrics("linespace") + 8
     cv = tk.Canvas(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0)
-    cv.create_polygon(_round_pts(0, 0, w, h, h / 2), smooth=True, fill=fill or _lerp_color(bg, fg, 0.14), outline="")
-    cv.create_text(w / 2, h / 2, text=text, fill=fg, font=f)
+    body = fill or _lerp_color(bg, fg, 0.14)
+    cv.create_polygon(_round_pts(1, 1, w - 1, h - 1, h / 2 - 1), smooth=True, fill=body,
+                      outline=_lerp_color(body, fg, 0.5) if mark else "")
+    if mark == "check":
+        cv.create_line(10, h / 2, 13, h / 2 + 3, 18, h / 2 - 3.5, fill=fg, width=2, capstyle="round", joinstyle="round")
+    elif mark == "dot":
+        cv.create_oval(8, h / 2 - 6, 20, h / 2 + 6, fill=_lerp_color(body, fg, 0.3), outline="")
+        cv.create_oval(11, h / 2 - 3, 17, h / 2 + 3, fill=fg, outline="")
+    cv.create_text(w / 2 + extra / 2, h / 2, text=text, fill=fg, font=f)
     cv._font = f  # mantém a fonte viva enquanto o canvas existir
     return cv
 
@@ -321,7 +330,9 @@ class Gauge(tk.Canvas):
         super().__init__(parent, width=size, height=size, bg=bg, highlightthickness=0, bd=0)
         self.size = size
         pad = 12
-        self.create_arc(pad, pad, size - pad, size - pad, start=215, extent=-250, style="arc", outline=C["border"], width=10)
+        disco = asset_img(f"medidor_disco_{size}.png")   # disco em relevo com o trilho; sem ele, o trilho liso
+        if disco: self.create_image(size / 2, size / 2, image=disco)
+        else: self.create_arc(pad, pad, size - pad, size - pad, start=215, extent=-250, style="arc", outline=C["border"], width=10)
         self.arc = self.create_arc(pad, pad, size - pad, size - pad, start=215, extent=0, style="arc", outline=C["ember"], width=10)
         self.value_text = self.create_text(size / 2, size / 2 - 4, text="0", fill=C["text"], font=(font, 24, "bold"))
         self.sub_text = self.create_text(size / 2, size / 2 + 18, text="otimizado", fill=C["dim"], font=(font, 8))
@@ -509,7 +520,9 @@ class ToastManager:
             pass
         self._host_visible = False
 
-    def show(self, text, kind="ok", duration=3600):
+    ICON = {"ok": "check", "warn": "aviso", "err": "erro", "info": "info"}
+
+    def show(self, text, kind="ok", duration=3600, icon=None, action=None):
         self._show_host()
         color, title = self.KIND_META.get(kind, self.KIND_META["ok"])
         if len(self.active) >= 4:
@@ -527,12 +540,18 @@ class ToastManager:
         head.pack(fill="x")
         dot = tk.Canvas(head, width=12, height=12, bg=C["surface"], highlightthickness=0, bd=0)
         dot.create_oval(2, 2, 10, 10, fill=color, outline="")
-        dot.pack(side="left", padx=(0, 8))
+        tile = tk.Canvas(card, width=34, height=34, bg=C["surface"], highlightthickness=0, bd=0)
+        if put_tile3d(tile, icon or self.ICON.get(kind, "check"), 34):   # ícone 3D à esquerda no lugar do ponto
+            tile.pack(side="left", anchor="n", padx=(10, 0), pady=(10, 0), before=body)
+        else: dot.pack(side="left", padx=(0, 8))
         tk.Label(head, text=title, bg=C["surface"], fg=C["text"],
                  font=(self.root.option_get("*Font", "Segoe UI"), 9, "bold"), anchor="w").pack(side="left")
         close = tk.Label(head, text="×", bg=C["surface"], fg=C["faint"],
                          font=("Segoe UI", 13), cursor="hand2")
         close.pack(side="right")
+        if action:   # ex.: ("Desfazer", função) — fecha o aviso e chama a função
+            act = tk.Label(head, text=action[0], bg=C["surface"], fg=C["blue"], font=("Segoe UI", 9, "bold"), cursor="hand2")
+            act.pack(side="right", padx=(0, 10))
 
         msg = tk.Label(body, text=text, bg=C["surface"], fg=C["dim"],
                        font=("Segoe UI", 9), wraplength=350, justify="left", anchor="w")
@@ -546,7 +565,8 @@ class ToastManager:
         self.active.append(item)
 
         close.bind("<Button-1>", lambda _e, item=item: self._dismiss(item))
-        for widget in (outer, card, accent, body, head, dot, msg, bar):
+        if action: act.bind("<Button-1>", lambda _e, item=item: (self._dismiss(item), action[1]()))
+        for widget in (outer, card, accent, body, head, dot, tile, msg, bar):
             try: widget.bind("<Button-1>", lambda _e, item=item: self._dismiss(item), add="+")
             except Exception: pass
 
@@ -619,6 +639,14 @@ def smooth_points(P, n=4):
 
 _TILE3D = {}
 
+def asset_img(name, folder="icons3d"):
+    """PhotoImage de assets/<folder>/<name>, guardada para não sumir; None se o arquivo não existe."""
+    path = resource_path(os.path.join("assets", folder, name))
+    if path not in _TILE3D:
+        try: _TILE3D[path] = tk.PhotoImage(file=path) if os.path.isfile(path) else None
+        except tk.TclError: _TILE3D[path] = None
+    return _TILE3D[path]
+
 def put_tile3d(cv, key, size):
     """Troca o ícone de traço do canvas pelo ícone 3D colorido (assets/icons3d), no tamanho mais próximo.
     Sem o arquivo, deixa o desenho de traço como está. Devolve True se trocou."""
@@ -634,7 +662,7 @@ def put_tile3d(cv, key, size):
 
 # Ícone de cada otimização pelo que ela mexe (sem entrada: o ícone da tela dela).
 TASK_ICON = {"unpark": "cpu", "turboboost": "cpu", "gpumax": "gpu", "hags": "gpu", "power": "bateria", "fgpriority": "sistema",
-             "visualfx": "olho", "sysmain": "ram", "hibernate": "lua", "gamemode": "jogos", "mmcss": "audio", "cs2prio": "mira",
+             "visualfx": "olho", "sysmain": "ram", "hibernate": "lua", "gamemode": "camera", "mmcss": "audio", "cs2prio": "mira",
              "cs2cfg": "mira", "network": "ethernet", "privacy": "olho", "xbox": "xbox", "printer": "impressora",
              "rawinput": "mouse", "hidqueue": "teclado", "usbsuspend": "usb", "stickykeys": "teclado"}
 
@@ -664,6 +692,25 @@ def draw_line_icon(cv, key, x, y, c):
         cv.create_oval(x-9, y-4.5, x-4, y+0.5, **O)
         for dx, dy in ((0, -2.8), (2.8, 0), (0, 2.8), (-2.8, 0)):
             cv.create_oval(x+6.5+dx-1.3, y-1.5+dy-1.3, x+6.5+dx+1.3, y-1.5+dy+1.3, fill=c, outline=c)
+    elif key == "documento":   # folha com canto dobrado e linhas: relatório
+        cv.create_line(x-7, y-11, x+3, y-11, x+8, y-6, x+8, y+11, x-7, y+11, x-7, y-11, **L); cv.create_line(x+3, y-11, x+3, y-6, x+8, y-6, **L)
+        for dy in (-1, 3, 7): cv.create_line(x-3, y+dy, x+4, y+dy, **L)
+    elif key == "copias":   # duas folhas, uma atrás da outra: arquivos repetidos
+        cv.create_line(x-4, y-11, x+9, y-11, x+9, y+5, **L); cv.create_rectangle(x-9, y-6, x+4, y+11, **O)
+    elif key == "logo":   # raio do PC Turbo
+        cv.create_line(x+3, y-11, x-6, y+1, x+2, y+1, x-3, y+11, x+7, y-2, x-1, y-2, x+3, y-11, **L)
+    elif key == "mais":   # sinal de mais: adicionar
+        cv.create_line(x, y-9, x, y+9, **L); cv.create_line(x-9, y, x+9, y, **L)
+    elif key == "aviso":   # triângulo com exclamação
+        cv.create_polygon(x, y-10, x+11, y+9, x-11, y+9, fill="", **O); cv.create_line(x, y-3, x, y+3, **L)
+        cv.create_oval(x-1.3, y+5, x+1.3, y+7.6, fill=c, outline=c)
+    elif key == "erro":   # círculo com X
+        cv.create_oval(x-10, y-10, x+10, y+10, **O); cv.create_line(x-4, y-4, x+4, y+4, **L); cv.create_line(x+4, y-4, x-4, y+4, **L)
+    elif key == "info":   # círculo com i
+        cv.create_oval(x-10, y-10, x+10, y+10, **O); cv.create_line(x, y-1, x, y+5, **L); cv.create_oval(x-1.4, y-6, x+1.4, y-3.2, fill=c, outline=c)
+    elif key == "escudo":   # escudo com visto: antivírus
+        cv.create_polygon(x, y-11, x+9, y-8, x+9, y, x+6, y+6, x, y+11, x-6, y+6, x-9, y, x-9, y-8, x, y-11, smooth=True, fill="", **O)
+        cv.create_line(x-4, y, x-1, y+3, x+4, y-3, **L)
     elif key == "bateria":   # bateria deitada com carga
         cv.create_polygon(_round_pts(x-11, y-6, x+8, y+6, 2), smooth=True, fill="", **O)
         cv.create_rectangle(x+9, y-2.5, x+12, y+2.5, fill=c, outline=c); cv.create_rectangle(x-7.5, y-2.5, x+1, y+2.5, fill=c, outline=c)
