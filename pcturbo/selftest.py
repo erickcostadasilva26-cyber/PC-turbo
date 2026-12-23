@@ -103,6 +103,11 @@ def self_test():
           and release_notes(_chl, "9.9.9") == "" and release_notes(_chl, "6.2.9") == "velho")
     check("menu: cada tela tem o ícone 3D nos dois tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "menu", f"{k}_{n}.png")))
           for k in ("inicio", "painel", "diagnostico", "desempenho", "jogos", "rede", "servicos", "inicializacao", "drivers", "programas", "sistema", "limpeza", "restauracao") for n in (32, 40)))
+    check("ícones 3D: cada otimização tem o ícone do que ela mexe", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{task_icon(t)}_{n}.png")))
+          for t in build_tasks() for n in (34, 36, 40, 46)) and task_icon(next(t for t in build_tasks() if t.id == "xbox")) == "xbox")
+    check("gráficos: curva suave passa pelos pontos", lambda: (lambda P: P[0] == (0, 0) and P[-1] == (20, 5) and (10, 10) in P and len(P) == 9)(smooth_points([(0, 0), (10, 10), (20, 5)])))
+    check("busca: lupa 3D da barra lateral existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "icons3d", "buscar_26.png"))))
+    check("velocímetro: imagem do disco existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "velocimetro_disco.png"))))
     check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))
           for k in ("inicio", "painel", "desempenho", "jogos", "rede", "servicos", "inicializacao", "drivers", "sistema", "limpeza", "restauracao", "disco",
                     "ferramentas", "atualizar", "busca", "ram", "analise", "check", "cpu", "gpu", "wifi", "ethernet", "bluetooth", "audio", "camera",
@@ -400,7 +405,7 @@ def self_test():
           and _first("reparar rede") == "Reparar a rede" and _first("internet parou") == "Reparar a rede")
     check("busca: lixo sem sentido e vazio não acham nada", lambda: search_items("xqzwv", _items) == [] and search_items("   ", _items) == [])
     check("busca: todas as palavras precisam bater e no máximo 8", lambda: search_items("limpeza xqzwv", _items) == [] and len(search_items("a", _items)) <= 8)
-    check("busca: todo ícone existe no desenho", lambda: all(i["icon"] in {k for k, _, _ in GROUPS} | {"ferramentas", "disco", "atualizar", "check", "busca", "analise", "impressora", "wifi"} for i in _items))
+    check("busca: todo ícone existe no desenho", lambda: all(i["icon"] in {k for k, _, _ in GROUPS} | {"ferramentas", "disco", "atualizar", "check", "busca", "analise", "impressora", "wifi", "bateria"} for i in _items))
     # Reparo do Windows: leitura da saída do SFC (pt-BR e inglês) e o resumo final
     _sfc_pt_ok = "A Proteção de Recursos do Windows não encontrou nenhuma violação de integridade."
     _sfc_pt_fix = "A Proteção de Recursos do Windows encontrou arquivos corrompidos e os reparou com êxito.\nPara fazer reparos online, os detalhes estão incluídos no arquivo de log do CBS"

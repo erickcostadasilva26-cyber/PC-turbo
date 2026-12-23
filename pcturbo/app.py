@@ -203,22 +203,39 @@ class App(MaintenancePages):
                 if not canvas.winfo_exists(): continue
                 w = max(180, canvas.winfo_width()); h = max(80, canvas.winfo_height())
                 canvas.delete("chart")
-                left, top, right, bottom = 8, 8, w - 8, h - 16
-                for pct in (0, 25, 50, 75, 100):
-                    y = bottom - (bottom - top) * pct / 100
-                    canvas.create_line(left, y, right, y, fill=C["border"], tags="chart")
-                    if pct in (0, 50, 100): canvas.create_text(right - 2, y - 2, text=f"{pct}%", anchor="e", fill=C["faint"], font=(self.font, 7), tags="chart")
+                left, top, right, bottom = 8, 10, w - 48, h - 10
                 values = self._usage_history.get(key, [])
+                col, bg = graph["color"], C["surface"]
                 if values:
-                    step = (right - left) / max(1, len(values) - 1); points = []
-                    for idx, value in enumerate(values):
-                        x = left + idx * step; y = bottom - (bottom - top) * max(0, min(100, value)) / 100
-                        points.extend((x, y))
-                    if len(points) >= 4: canvas.create_line(*points, fill=graph["color"], width=2.5, smooth=True, tags="chart")
-                    else: canvas.create_oval(points[0]-2, points[1]-2, points[0]+2, points[1]+2, fill=graph["color"], outline="", tags="chart")
+                    step = (right - left) / max(1, len(values) - 1)
+                    raw = [(left + i * step, bottom - (bottom - top) * max(0, min(100, v)) / 100) for i, v in enumerate(values)]
+                    P = smooth_points(raw)
+                    ymin = min(y for _, y in P); bands = 14
+                    for j in range(bands):   # área em degradê: faixas horizontais recortadas pela curva (o Tk não tem transparência)
+                        y0 = ymin + (bottom - ymin) * j / bands; y1 = ymin + (bottom - ymin) * (j + 1) / bands
+                        if y1 - y0 < 0.5: continue
+                        pts = [v for x, y in P for v in (x, min(max(y, y0), y1))] + [right if len(P) > 1 else P[0][0], y1, P[0][0], y1]
+                        canvas.create_polygon(*pts, fill=_lerp_color(bg, col, 0.42 * (1 - j / bands) + 0.02), outline="", tags="chart")
+                    self._usage_grid(canvas, left, top, right, bottom)
+                    if len(P) >= 2:
+                        flat = [v for p in P for v in p]
+                        canvas.create_line(*[v + (4 if i % 2 else 0) for i, v in enumerate(flat)], fill=_lerp_color(bg, "#000000", 0.35), width=4, tags="chart")
+                        for wd, t in ((10, 0.10), (7, 0.18)): canvas.create_line(*flat, fill=_lerp_color(bg, col, t), width=wd, capstyle="round", joinstyle="round", tags="chart")
+                        canvas.create_line(*flat, fill=col, width=3, capstyle="round", joinstyle="round", tags="chart")
+                        canvas.create_line(*[v - (1 if i % 2 else 0) for i, v in enumerate(flat)], fill=_lerp_color(col, "#FFFFFF", 0.45), width=1, tags="chart")
+                    ex, ey = P[-1]
+                    for r, t in ((10, 0.18), (7, 0.35)): canvas.create_oval(ex - r, ey - r, ex + r, ey + r, fill=_lerp_color(bg, col, t), outline="", tags="chart")
+                    canvas.create_oval(ex - 4.5, ey - 4.5, ex + 4.5, ey + 4.5, fill="#FFFFFF", outline="", tags="chart")
                     graph["value"].configure(text=f"{values[-1]:.0f}%")
-                else: graph["value"].configure(text="Aguardando…")
+                else:
+                    self._usage_grid(canvas, left, top, right, bottom); graph["value"].configure(text="Aguardando…")
             except tk.TclError: pass
+
+    def _usage_grid(self, canvas, left, top, right, bottom):
+        for pct in (0, 25, 50, 75, 100):
+            y = bottom - (bottom - top) * pct / 100
+            canvas.create_line(left, y, right, y, fill=C["border"], dash=(2, 4) if pct not in (0, 100) else None, tags="chart")
+            if pct in (0, 50, 100): canvas.create_text(right + 16, y, text=f"{pct}%", anchor="w", fill=C["faint"], font=(self.font, 7), tags="chart")
 
     def _usage_chip(self, parent, icon, name, action=None):
         box = tk.Frame(parent, bg=C["raised"]); box.pack(side="left", padx=(0, 18))
@@ -495,8 +512,12 @@ class App(MaintenancePages):
             round_rect(sb, 1, 1, sbw - 2, 34, 10, fill=_lerp_color(C["sidebar"], C["raised"], 0.9 if hover else 0.55),
                        outline=_lerp_color(C["border"], C["primary"], 0.75) if hover else C["border"], tags="shape")
             sb.tag_lower("shape")
-        draw_line_icon(sb, "busca", 20, 18, C["faint"])
-        sb.create_text(38, 18, text="Buscar", anchor="w", fill=C["faint"], font=(self.font, 10))
+        try:   # lupa 3D; sem o arquivo, a lupa de traço
+            self._buscar_img = tk.PhotoImage(file=resource_path(os.path.join("assets", "icons3d", "buscar_26.png")))
+            sb.create_image(21, 18, image=self._buscar_img)
+        except tk.TclError:
+            draw_line_icon(sb, "busca", 20, 18, C["faint"])
+        sb.create_text(42, 18, text="Buscar", anchor="w", fill=C["faint"], font=(self.font, 10))
         sb.create_text(sbw - 14, 18, text="Ctrl K", anchor="e", fill=C["faint"], font=(self.font, 9))
         sb.bind("<Button-1>", self.open_search); keyboard_focusable(sb, self.open_search, C["sidebar"])
         sb_draw(False)
@@ -1280,7 +1301,7 @@ class App(MaintenancePages):
         inner = card.content
         icon = tk.Canvas(inner, width=36, height=36, bg=C["surface"], highlightthickness=0)
         icon.create_polygon(_round_pts(0, 0, 36, 36, 11), smooth=True, fill=icon_bg, outline="")
-        draw_line_icon(icon, task.group, 18, 18, icon_fg); put_tile3d(icon, task.group, 36); icon.pack(anchor="w", pady=(0, 10))
+        draw_line_icon(icon, task_icon(task), 18, 18, icon_fg); put_tile3d(icon, task_icon(task), 36); icon.pack(anchor="w", pady=(0, 10))
         tk.Label(inner, text=task.title, bg=C["surface"], fg=(C["faint"] if disabled else C["text"]), font=(self.font, 11, "bold"), wraplength=250, justify="left", anchor="w").pack(anchor="w")
         tk.Label(inner, text=task.summary, bg=C["surface"], fg=(C["faint"] if disabled else C["dim"]), font=(self.font, 9), wraplength=250, justify="left", anchor="w", height=3).pack(anchor="w", fill="x", pady=(6, 12))
         foot = tk.Frame(inner, bg=C["surface"]); foot.pack(fill="x", side="bottom")
@@ -1567,35 +1588,37 @@ class App(MaintenancePages):
                 self.ui(lambda: self.current_page == "inicio" and self.show("inicio"))
         threading.Thread(target=work, daemon=True).start()
 
-    def _speedometer(self, parent, score, size=320):
-        """Velocímetro: o único elemento chamativo da tela Início. O ponteiro sobe uma vez ao abrir."""
+    def _speedometer(self, parent, score, size=400):
+        """Velocímetro minimalista: disco em relevo (assets/velocimetro_disco.png) com o arco da nota em volta.
+        O arco sobe uma vez ao abrir."""
         D = self.display_font
-        h = int(size * 0.92); cx, cy, R = size / 2, size * 0.5, size * 0.38
-        cv = tk.Canvas(parent, width=size, height=h, bg=C["bg"], highlightthickness=0)
-        ang = lambda v: math.radians(225 - 270 * v / 100)
-        pt = lambda v, r: (cx + r * math.cos(ang(v)), cy - r * math.sin(ang(v)))
-        box = (cx - R - 8, cy - R - 8, cx + R + 8, cy + R + 8)
-        cv.create_arc(*box, start=-45, extent=270, style="arc", outline=C["raised"], width=4)
-        glow = cv.create_arc(*box, start=225, extent=0, style="arc", outline=C["secondary"], width=4)
-        ticks = []
-        for i in range(0, 101, 5):
-            major = i % 10 == 0
-            ticks.append((i, cv.create_line(*pt(i, R), *pt(i, R - (16 if major else 8)), fill=C["raised"],
-                                            width=(4 if major else 2), capstyle="round")))
-        for v in (0, 50, 100):
-            cv.create_text(*pt(v, R + 26), text=str(v), fill=C["faint"], font=(D, 10))
-        needle = cv.create_line(cx, cy, *pt(0, R - 26), fill=C["text"], width=3, capstyle="round")
-        cv.create_oval(cx - 7, cy - 7, cx + 7, cy + 7, fill=C["text"], outline="")
-        num = cv.create_text(cx, cy + R * 0.52, text=("…" if score is None else "0"), fill=C["text"], font=(D, 46, "bold"))
-        cv.create_text(cx, cy + R * 0.52 + 38, text=("verificando" if score is None else "de 100"), fill=C["dim"], font=(self.font, 10))
+        cx, cy, R = size / 2, size / 2, size * 0.38
+        cv = tk.Canvas(parent, width=size, height=size + 20, bg=C["bg"], highlightthickness=0)
+        path = resource_path(os.path.join("assets", "velocimetro_disco.png"))
+        try:
+            cv._disco = tk.PhotoImage(file=path); cv.create_image(0, 0, image=cv._disco, anchor="nw")
+        except tk.TclError:   # sem a imagem: disco liso
+            cv.create_oval(cx - R - 24, cy - R - 24, cx + R + 24, cy + R + 24, fill=C["surface"], outline="")
+            cv.create_oval(cx - R + 16, cy - R + 16, cx + R - 16, cy + R - 16, fill=C["raised"], outline="")
+        r = R + 4; box = (cx - r, cy - r, cx + r, cy + r); w = 10
+        pt = lambda v: (cx + r * math.cos(math.radians(225 - 270 * v / 100)), cy - r * math.sin(math.radians(225 - 270 * v / 100)))
+        halo = cv.create_arc(cx - r, cy - r, cx + r, cy + r, start=225, extent=0, style="arc", width=w + 8,
+                             outline=_lerp_color(C["bg"], C["ember"], 0.28), state="hidden")
+        segs = [cv.create_arc(*box, start=225 - 2.7 * k, extent=-3.2, style="arc", width=w, state="hidden",
+                              outline=_lerp_color(C["ember"], C["secondary"], k / 99)) for k in range(100)]
+        cap = lambda col: cv.create_oval(0, 0, 0, 0, fill=col, outline="", state="hidden")
+        cap0, cap1 = cap(C["ember"]), cap(C["secondary"])
+        num = cv.create_text(cx, cy - 2, text=("…" if score is None else "0"), fill=C["text"], font=(D, 54, "bold"))
+        cv.create_text(cx, cy + 50, text=("verificando" if score is None else "de 100"), fill=C["dim"], font=(self.font, 10))
         if score is None: return cv
         def step(t):
-            v = score * t
+            v = score * t; n = int(round(v))
             try:
-                cv.coords(needle, cx, cy, *pt(v, R - 26)); cv.itemconfig(num, text=str(round(v)))
-                cv.itemconfig(glow, extent=-270 * v / 100, outline=_lerp_color(C["secondary"], C["ember_hi"], v / 100))
-                for i, item in ticks:
-                    cv.itemconfig(item, fill=(_lerp_color(C["secondary"], C["ember_hi"], i / 100) if i <= v else C["raised"]))
+                for k, it in enumerate(segs): cv.itemconfig(it, state=("normal" if k < n else "hidden"))
+                cv.itemconfig(halo, extent=-270 * v / 100, state=("normal" if n else "hidden")); cv.itemconfig(num, text=str(n))
+                for c, val in ((cap0, 0), (cap1, max(v - 0.5, 0))):   # pontas redondas (arco do Tk não tem)
+                    x, y = pt(val); cv.coords(c, x - w / 2, y - w / 2, x + w / 2, y + w / 2); cv.itemconfig(c, state=("normal" if n else "hidden"))
+                cv.itemconfig(cap1, fill=_lerp_color(C["ember"], C["secondary"], v / 100))
             except tk.TclError: pass
         self.tween(900, step)
         return cv
@@ -1769,7 +1792,7 @@ class App(MaintenancePages):
                 bg,fg=palette.get(cat,('#173B5C','#80C6FF'))
                 card=Card(cell,bg=C['surface'],hover_border=C['blue'],pad=17,outer_bg=C['bg']); card.pack(fill='both',expand=True)
                 inner=card.content; icon=tk.Canvas(inner,width=36,height=36,bg=C['surface'],highlightthickness=0)
-                icon.create_polygon(_round_pts(0,0,36,36,11),smooth=True,fill=bg,outline=''); ikey=(task.group if task else {'Inicialização':'inicializacao','Armazenamento':'limpeza'}.get(cat,'desempenho')); draw_line_icon(icon,ikey,18,18,fg); put_tile3d(icon,ikey,36); icon.pack(anchor='w',pady=(0,14))
+                icon.create_polygon(_round_pts(0,0,36,36,11),smooth=True,fill=bg,outline=''); ikey=(task_icon(task) if task else {'Inicialização':'inicializacao','Armazenamento':'limpeza'}.get(cat,'desempenho')); draw_line_icon(icon,ikey,18,18,fg); put_tile3d(icon,ikey,36); icon.pack(anchor='w',pady=(0,14))
                 tk.Label(inner,text=title,bg=C['surface'],fg=C['text'],font=(self.font,11,'bold'),wraplength=wrap,justify='left').pack(anchor='w')
                 tk.Label(inner,text=desc,bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=wrap,justify='left',height=3,anchor='nw').pack(anchor='w',fill='x',pady=(6,12))
                 foot=tk.Frame(inner,bg=C['surface']); foot.pack(fill='x',side='bottom')
@@ -1858,7 +1881,7 @@ class App(MaintenancePages):
         icon_fill = {"desempenho":"#203B5B","jogos":"#174734","rede":"#203F63","servicos":"#4A3A18","inicializacao":"#3A274F","sistema":"#243D4B","limpeza":"#4B2B1B"}.get(task.group,"#263140")
         chip = tk.Canvas(top, width=34, height=34, bg=C["surface"], highlightthickness=0)
         chip.create_polygon(_round_pts(1,1,33,33,10),smooth=True,fill=icon_fill,outline="")
-        draw_line_icon(chip, task.group, 17, 17, "#FFFFFF"); put_tile3d(chip, task.group, 34)
+        draw_line_icon(chip, task_icon(task), 17, 17, "#FFFFFF"); put_tile3d(chip, task_icon(task), 34)
         chip.pack(side="left", padx=(0, 8))
         tk.Label(top, text=task.title, bg=C["surface"], fg=(C["faint"] if disabled else C["text"]), font=(self.font, 10, "bold"), wraplength=150, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
         state_lbl = StatusBadge(top, "", bg=C["surface"], fill=C["surface"], fg=C["dim"], outline=C["border"], height=24)
@@ -1993,7 +2016,7 @@ class App(MaintenancePages):
         self.header(title, subtitle)
         if group == "limpeza": self._build_cleanup_section(self.page.body)
         if group == "sistema":
-            self._build_disk_section(self.page.body); self._build_disk_speed_section(self.page.body); self._build_battery_section(self.page.body)
+            self._build_disk_section(self.page.body); self._build_battery_section(self.page.body)
         if group == "limpeza": self._build_space_section(self.page.body); self._build_duplicates_section(self.page.body)
         if group == "rede": self._build_net_test_section(self.page.body); self._build_net_repair_section(self.page.body)
         tasks = [t for t in self.tasks if t.group == group]
@@ -2012,21 +2035,22 @@ class App(MaintenancePages):
         self.icon_chip(head, "disco", "#1B3350", C["blue"]).pack(side="left", padx=(0, 12))
         ht = tk.Frame(head, bg=C["surface"]); ht.pack(side="left", fill="x", expand=True)
         tk.Label(ht, text="Saúde dos discos", bg=C["surface"], fg=C["text"], font=(self.font, 13, "bold")).pack(anchor="w")
-        desc = tk.Label(ht, text="Mostra se o SSD ou HD está bem, a temperatura e quanto da vida útil já foi usada. Só lê; não muda nada.",
+        desc = tk.Label(ht, text="Mostra se o SSD ou HD está bem, a temperatura e quanto da vida útil já foi usada (só lê). "
+                        "A velocidade grava um arquivo temporário de 512 MB, lê de volta e apaga, sem o cache do Windows.",
                         bg=C["surface"], fg=C["dim"], font=(self.font, 9), wraplength=620, justify="left")
         desc.pack(anchor="w", pady=(3, 0)); self.fluid_wrap(desc, ht, margin=10)
         busy = getattr(self, "_disk_reading", False)
         actions = tk.Frame(box, bg=C["surface"]); actions.pack(anchor="w", padx=(46, 0), pady=(12, 0))
         self.btn(actions, "Lendo…" if busy else ("Verificar de novo" if getattr(self, "disk_health", None) is not None else "Verificar discos"),
                  "info", self.check_disks, big=True, disabled=busy).pack(side="left")
+        self._disk_speed_buttons(actions)
         disks = getattr(self, "disk_health", None)
-        if disks is None: return
-        if not disks:
+        if disks is not None and not disks:
             tk.Label(box, text="O Windows não devolveu nenhum disco. Tente de novo; se repetir, veja o Registro.", bg=C["surface"], fg=C["warn"],
-                     font=(self.font, 9)).pack(anchor="w", pady=(12, 0), padx=(46, 0)); return
+                     font=(self.font, 9)).pack(anchor="w", pady=(12, 0), padx=(46, 0))
         colors = {"ok": (C["ok"], "#123528"), "warn": (C["warn"], "#402A16"), "err": (C["risk"], "#4A1A22"), "unknown": (C["dim"], C["raised"])}
         admin = is_admin()
-        for d in disks:
+        for d in disks or []:
             kind, label, note = disk_verdict(d)
             fg, fill = colors[kind]
             row = tk.Frame(box, bg=C["raised"]); row.pack(fill="x", pady=(10, 0), padx=(46, 0))
@@ -2035,6 +2059,7 @@ class App(MaintenancePages):
             tk.Label(info, text=f"{disk_kind_label(d)}   {disk_details(d, admin)}", bg=C["raised"], fg=C["faint"], font=(self.font, 9), anchor="w").pack(anchor="w", pady=(2, 0))
             if note: tk.Label(info, text=note, bg=C["raised"], fg=fg, font=(self.font, 9), wraplength=560, justify="left").pack(anchor="w", pady=(4, 0))
             pill_tag(row, label, fg, bg=C["raised"], fill=fill, font=(self.font, 9, "bold")).pack(side="right", padx=14)
+        self._disk_speed_rows(box)
 
     def _build_programs_section(self, parent):
         box = self.surface(parent=parent, pad=20, pady=(0, 8), hover=C["blue"])

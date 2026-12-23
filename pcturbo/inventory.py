@@ -167,7 +167,7 @@ def build_search_items(tasks, services):
             ("limpeza", "O que ocupa espaço", "Limpeza", "disco", "espaco cheio pasta grande arquivo grande"),
             ("limpeza", "Arquivos duplicados", "Limpeza", "busca", "duplicado repetido copia igual"),
             ("diagnostico", "Impressão travada", "Diagnóstico", "impressora", "impressora fila travada imprimir spooler documento preso"),
-            ("sistema", "Saúde da bateria", "Sistema", "check", "bateria notebook carga autonomia ciclos desgaste capacidade"),
+            ("sistema", "Saúde da bateria", "Sistema", "bateria", "bateria notebook carga autonomia ciclos desgaste capacidade"),
             ("sistema", "Velocidade do disco", "Sistema", "disco", "velocidade disco leitura gravacao ssd hd benchmark rapido lento mb/s"),
             ("rede", "Testar a conexão", "Rede", "wifi", "velocidade internet ping perda pacotes lag teste speedtest dns"),
             ("rede", "Reparar a rede", "Rede", "rede", "internet parou sem internet winsock tcp ip dns resetar consertar"),

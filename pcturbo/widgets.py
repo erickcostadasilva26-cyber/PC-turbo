@@ -606,6 +606,17 @@ class ToastManager:
         # O PNG preserva suas cores; não fazemos tint para evitar os ícones "bugados".
 
 
+def smooth_points(P, n=4):
+    """Curva suave (Catmull-Rom) pelos pontos: n pontos novos entre cada par. Mantém o primeiro e o último."""
+    if len(P) < 3: return list(P)
+    out = []
+    for i in range(len(P) - 1):
+        p0, p1, p2, p3 = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, len(P) - 1)]
+        for k in range(n):
+            t = k / n; t2, t3 = t * t, t * t * t
+            out.append(tuple(0.5 * (2 * p1[d] + (-p0[d] + p2[d]) * t + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * t2 + (-p0[d] + 3 * p1[d] - 3 * p2[d] + p3[d]) * t3) for d in (0, 1)))
+    out.append(P[-1]); return out
+
 _TILE3D = {}
 
 def put_tile3d(cv, key, size):
@@ -620,6 +631,15 @@ def put_tile3d(cv, key, size):
     except tk.TclError: return False
     cv.delete("all"); cv.create_image(int(cv.cget("width")) / 2, int(cv.cget("height")) / 2, image=_TILE3D[path])
     return True
+
+# Ícone de cada otimização pelo que ela mexe (sem entrada: o ícone da tela dela).
+TASK_ICON = {"unpark": "cpu", "turboboost": "cpu", "gpumax": "gpu", "hags": "gpu", "power": "bateria", "fgpriority": "sistema",
+             "visualfx": "olho", "sysmain": "ram", "hibernate": "lua", "gamemode": "jogos", "mmcss": "audio", "cs2prio": "mira",
+             "cs2cfg": "mira", "network": "ethernet", "privacy": "olho", "xbox": "xbox", "printer": "impressora",
+             "rawinput": "mouse", "hidqueue": "teclado", "usbsuspend": "usb", "stickykeys": "teclado"}
+
+def task_icon(task):
+    return TASK_ICON.get(task.id, task.group)
 
 def draw_line_icon(cv, key, x, y, c):
     """Ícones de traço num estilo só (substituem os PNGs coloridos misturados da 5.x)."""
@@ -638,6 +658,25 @@ def draw_line_icon(cv, key, x, y, c):
                           x-5, y+5, x-8, y+9, x-11, y+9, x-13, y+6, x-13, y-1, x-11, y-6, smooth=True, fill="", **O)
         cv.create_line(x-9, y-1, x-4, y-1, **L); cv.create_line(x-6.5, y-3.5, x-6.5, y+1.5, **L)
         cv.create_oval(x+4, y-3, x+6.5, y-0.5, fill=c, outline=c); cv.create_oval(x+7.5, y, x+10, y+2.5, fill=c, outline=c)
+    elif key == "xbox":   # controle de Xbox: analógico à esquerda, quatro botões em losango à direita
+        cv.create_polygon(x-7, y-7, x+7, y-7, x+11, y-6, x+13, y-1, x+13, y+6, x+11, y+9, x+8, y+9, x+5, y+5,
+                          x-5, y+5, x-8, y+9, x-11, y+9, x-13, y+6, x-13, y-1, x-11, y-6, smooth=True, fill="", **O)
+        cv.create_oval(x-9, y-4.5, x-4, y+0.5, **O)
+        for dx, dy in ((0, -2.8), (2.8, 0), (0, 2.8), (-2.8, 0)):
+            cv.create_oval(x+6.5+dx-1.3, y-1.5+dy-1.3, x+6.5+dx+1.3, y-1.5+dy+1.3, fill=c, outline=c)
+    elif key == "bateria":   # bateria deitada com carga
+        cv.create_polygon(_round_pts(x-11, y-6, x+8, y+6, 2), smooth=True, fill="", **O)
+        cv.create_rectangle(x+9, y-2.5, x+12, y+2.5, fill=c, outline=c); cv.create_rectangle(x-7.5, y-2.5, x+1, y+2.5, fill=c, outline=c)
+    elif key == "olho":   # olho riscado: coleta e efeitos desligados
+        cv.create_polygon(x-11, y, x-5, y-6, x, y-7, x+5, y-6, x+11, y, x+5, y+6, x, y+7, x-5, y+6, smooth=True, fill="", **O)
+        cv.create_oval(x-3, y-3, x+3, y+3, fill=c, outline=c); cv.create_line(x-10, y+9, x+10, y-9, **L)
+    elif key == "lua":   # hibernação
+        pts = [(x + 10 * math.cos(math.radians(a)), y + 10 * math.sin(math.radians(a))) for a in range(60, 301, 15)]
+        pts += [(x + 4 + 8 * math.cos(math.radians(a)), y - 2 + 8 * math.sin(math.radians(a))) for a in range(250, 79, -15)]
+        cv.create_polygon(*[v for p in pts for v in p], fill="", **O)
+    elif key == "mira":   # mira de jogo de tiro
+        cv.create_oval(x-8, y-8, x+8, y+8, **O); cv.create_oval(x-1.5, y-1.5, x+1.5, y+1.5, fill=c, outline=c)
+        for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)): cv.create_line(x+dx*4, y+dy*4, x+dx*11, y+dy*11, **L)
     elif key == "rede":
         cv.create_oval(x-10, y-10, x+10, y+10, **O); cv.create_oval(x-4, y-10, x+4, y+10, **O); cv.create_line(x-10, y, x+10, y, **L)
     elif key == "servicos":
@@ -662,9 +701,10 @@ def draw_line_icon(cv, key, x, y, c):
         px, py = x + r*math.cos(a0), y - r*math.sin(a0)
         cv.create_line(px-4.5, py-2, px, py, px+1.5, py-5, **L)
         cv.create_line(x, y-5, x, y, x+4, y+3, **L)
-    elif key == "disco":
-        cv.create_rectangle(x-11, y-7, x+11, y+7, **O); cv.create_line(x-11, y+2, x+11, y+2, **L)
-        cv.create_oval(x+5, y+3, x+7, y+5, fill=c, outline=c)
+    elif key == "disco":   # HD visto de cima: carcaça, prato, eixo e braço de leitura
+        cv.create_polygon(_round_pts(x-9, y-11, x+9, y+11, 3), smooth=True, fill="", **O)
+        cv.create_oval(x-6.5, y-9, x+6.5, y+4, **O); cv.create_oval(x-1.5, y-4, x+1.5, y-1, fill=c, outline=c)
+        cv.create_line(x-6, y+8.5, x+2, y+6.5, **L); cv.create_oval(x-7, y+7, x-4, y+10, fill=c, outline=c)
     elif key == "ferramentas":
         cv.create_line(x-9, y+9, x+3, y-3, **L); cv.create_oval(x+1, y-11, x+11, y-1, **O)
     elif key == "seta":   # chevron: o cartão leva a outra tela

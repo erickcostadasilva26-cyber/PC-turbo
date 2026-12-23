@@ -397,7 +397,7 @@ class MaintenancePages:
         self._run_bg("battery", "sistema", read_battery, lambda r, e: setattr(self, "battery_result", r or {"ok": False, "batteries": [], "error": ""}))
 
     def _build_battery_section(self, parent):
-        box, actions = self._section(parent, "check", "#123528", C["ok"], "Saúde da bateria",
+        box, actions = self._section(parent, "bateria", "#123528", C["ok"], "Saúde da bateria",
                                      "Para notebooks: quanto a bateria ainda guarda comparado com quando era nova, e quantos ciclos de carga já fez. Só lê.")
         busy = self._flag("battery"); r = getattr(self, "battery_result", None)
         self.btn(actions, "Lendo…" if busy else ("Verificar de novo" if r else "Verificar bateria"), "info", self.check_battery, big=True, disabled=busy).pack(side="left")
@@ -421,14 +421,17 @@ class MaintenancePages:
             self.disk_speed_result = dict(r or {"ok": False, "error": str(e) if e else "erro"}, drive=root)
         self._run_bg("diskspeed", "sistema", lambda: disk_speed_test(root), done)
 
-    def _build_disk_speed_section(self, parent):
-        box, actions = self._section(parent, "disco", "#1B3350", C["blue"], "Velocidade do disco",
-                                     "Mede a leitura e a gravação de verdade, sem o cache do Windows: grava um arquivo temporário de 512 MB, lê de volta e apaga.")
-        busy = self._flag("diskspeed"); drives = fixed_drives() or ["C:\\"]
-        for root in drives[:6]:
-            label = ("Testando…" if busy and getattr(self, "_speed_drive", "") == root else f"Testar {root[:2]}")
-            self.btn(actions, label, "info", lambda r=root: self.test_disk_speed(r), big=True, disabled=busy).pack(side="left", padx=(0, 10))
-        if busy: self._note(box, "Gravando e lendo o arquivo de teste…"); return
+    def _disk_speed_buttons(self, actions):
+        """Botões de velocidade ao lado de "Verificar" na Saúde dos discos: um por disco fixo."""
+        busy = self._flag("diskspeed"); drives = (fixed_drives() or ["C:\\"])[:6]
+        for root in drives:
+            label = ("Medindo…" if busy and getattr(self, "_speed_drive", "") == root else
+                     "Verificar velocidade do disco" if len(drives) == 1 else f"Verificar velocidade do {root[:2]}")
+            self.btn(actions, label, "info", lambda r=root: self.test_disk_speed(r), big=True, disabled=busy).pack(side="left", padx=(10, 0))
+
+    def _disk_speed_rows(self, box):
+        """Resultado da velocidade, dentro do mesmo cartão da Saúde dos discos."""
+        if self._flag("diskspeed"): self._note(box, "Gravando e lendo o arquivo de teste…"); return
         r = getattr(self, "disk_speed_result", None)
         if not r: return
         if not r.get("ok"): self._note(box, f"Disco {r['drive'][:2]}: {r.get('error') or 'o teste não terminou.'}", C["warn"]); return

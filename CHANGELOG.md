@@ -1,5 +1,14 @@
 # O que mudou no PC Turbo
 
+## 6.2.6 — dezembro de 2026
+
+**Novidades**
+- Início: velocímetro novo, minimalista, num disco em relevo e maior; o arco vermelho sobe até a nota ao abrir.
+- Sistema: saúde e velocidade do disco num cartão só, com o botão "Verificar velocidade do disco" ao lado de "Verificar discos"; o ícone de disco agora é um HD.
+- Cada otimização tem o ícone do que ela mexe: processador, placa de vídeo, memória, controle de Xbox, impressora, mouse, teclado, USB, mira do CS2, olho riscado na telemetria, lua na hibernação; a Saúde da bateria ganhou uma bateria.
+- Barra de busca com uma lupa 3D nova, de vidro, no lugar da lupa de traço.
+- Painel: gráficos de CPU e memória com a área preenchida em degradê, brilho na linha e um ponto aceso no valor de agora.
+
 ## 6.2.5 — dezembro de 2026
 
 **Novidades**
