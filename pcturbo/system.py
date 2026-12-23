@@ -289,8 +289,15 @@ def duplicate_scheme(guid):
     m=GUID_RE.search(out or ""); return m.group(0) if m else None
 
 def power_setting_value(subgroup,setting,scheme="SCHEME_CURRENT"):
-    code,out=run(["powercfg","/query",scheme,subgroup,setting],timeout=20)
+    # /qh mostra também as configurações escondidas (o Unpark é uma delas: com /query a leitura vinha vazia).
+    code,out=run(["powercfg","/qh",scheme,subgroup,setting],timeout=20)
+    if code!=0 or not out: code,out=run(["powercfg","/query",scheme,subgroup,setting],timeout=20)
     if code!=0 or not out: return None,None
+    return parse_power_values(out)
+
+def parse_power_values(out):
+    """(CA, CC) da saída do powercfg. Os dois valores atuais são sempre as duas últimas linhas "...: 0x...",
+    em qualquer idioma (o texto em português vem com acentos estragados e não dá para confiar no rótulo)."""
     def parse_index(patterns):
         for pattern in patterns:
             m=re.search(pattern+r"\s*:\s*(?:0x)?([0-9A-Fa-f]+)",out,re.I)
@@ -306,6 +313,9 @@ def power_setting_value(subgroup,setting,scheme="SCHEME_CURRENT"):
         r"Current DC Power Setting Index",
         r"Índice\s+(?:(?:da|de)\s+)?configura[cç][ãa]o\s+de\s+energia\s+atual\s+de\s+(?:CC|DC)",
     ))
+    if ac is None or dc is None:
+        vals=re.findall(r":\s*0x([0-9A-Fa-f]+)\s*$",out,re.M)
+        if len(vals)>=2: ac,dc=int(vals[-2],16),int(vals[-1],16)
     return ac,dc
 
 def _ultimate_target_guid():
@@ -342,10 +352,12 @@ def power_max(log):
     return (True,f"Plano de energia ativo: {name2}") if ok else (False,"O plano foi ativado, mas uma ou mais configurações de energia falharam.")
 
 def power_check():
-    guid,_=active_scheme(); saved=SETTINGS.get("ultimate_scheme_guid")
+    guid,name=active_scheme(); saved=SETTINGS.get("ultimate_scheme_guid")
     targets={ULTIMATE_GUID.lower()}
     if saved: targets.add(str(saved).lower())
-    return bool(guid) and guid.lower() in targets and power_scheme_exists(guid)
+    # Uma cópia do Desempenho Máximo feita por outro programa (ou numa versão antiga) tem outro GUID: vale pelo nome.
+    named=bool(re.search(r"desempenho m.ximo|ultimate performance",str(name or ""),re.I))
+    return bool(guid) and (guid.lower() in targets or named) and power_scheme_exists(guid)
 
 def human(n):
     for unit in ["B", "KB", "MB", "GB", "TB"]:

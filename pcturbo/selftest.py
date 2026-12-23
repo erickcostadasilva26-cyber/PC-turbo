@@ -115,6 +115,10 @@ def self_test():
           and len(score_history_add([[f"2026-11-{d:02d}", 50] for d in range(1, 31)], "2026-12-01", 60)) == 30 and score_history_add([], "2026-12-01", 60)[-1] == ["2026-12-01", 60])
     check("limpeza semanal: atrasada depois de 8 dias ou sem data", lambda: auto_clean_due(None, datetime(2026, 12, 23)) and auto_clean_due("2026-12-10T12:00:00", datetime(2026, 12, 23))
           and not auto_clean_due("2026-12-21T12:00:00", datetime(2026, 12, 23)))
+    check("energia: lê os valores atuais do powercfg em português (acentos estragados) e em inglês", lambda:
+          parse_power_values("    Alias GUID: CPMINCORES\n      Configura\ufffd\ufffdo M\ufffdnima Poss\ufffdvel: 0x00000000\n      Configura\ufffd\ufffdo M\ufffdxima Poss\ufffdvel: 0x00000064\n"
+                             "    \ufffdndice de Configura\ufffd\ufffdes de Correntes Alternadas Atuais: 0x00000064\n    \ufffdndice de Configura\ufffd\ufffdes de Correntes Cont\ufffdnuas Atuais: 0x00000032") == (100, 50)
+          and parse_power_values("    Current AC Power Setting Index: 0x00000005\n    Current DC Power Setting Index: 0x00000003") == (5, 3))
     check("busca: lupa 3D da barra lateral existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "icons3d", "buscar_26.png"))))
     check("velocímetro: imagem do disco existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "velocimetro_disco.png"))))
     check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))

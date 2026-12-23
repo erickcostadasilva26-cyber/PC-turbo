@@ -1,5 +1,11 @@
 # O que mudou no PC Turbo
 
+## 6.2.9 — dezembro de 2026
+
+**Correções**
+- "Desafogar núcleos da CPU (Unpark)" e "Turbo Boost" continuavam com "Aplicar" depois de aplicados: a configuração é escondida no Windows e o texto do powercfg em português não era lido. Agora lê as escondidas e entende o texto em qualquer idioma.
+- "Plano de energia máximo" aparece como aplicado quando o plano ativo é uma cópia do Desempenho Máximo feita por outro programa.
+
 ## 6.2.8 — dezembro de 2026
 
 **Novidades**
