@@ -6,7 +6,7 @@ A Windows 10 and 11 optimizer written in Python with Tkinter. It checks your PC,
 
 > The app's interface is in Brazilian Portuguese. Screen names below show the Portuguese label in parentheses.
 
-![Optimizations screen](docs/imagens/otimizacoes.png)
+![Home screen](docs/imagens/inicio.png)
 
 ## What it does
 
@@ -25,9 +25,13 @@ A Windows 10 and 11 optimizer written in Python with Tkinter. It checks your PC,
 
 It also has search with **Ctrl+K**, keyboard navigation, and support for Windows high contrast and text size.
 
-| Diagnostics | Games | Network |
-|---|---|---|
-| ![Diagnostics](docs/imagens/diagnostico.png) | ![Games](docs/imagens/jogos.png) | ![Network](docs/imagens/rede.png) |
+| Optimizations | Dashboard |
+|---|---|
+| ![Optimizations](docs/imagens/otimizacoes.png) | ![Dashboard](docs/imagens/painel.png) |
+
+| Games | Network |
+|---|---|
+| ![Games](docs/imagens/jogos.png) | ![Network](docs/imagens/rede.png) |
 
 ## Safety
 
