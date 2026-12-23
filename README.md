@@ -1,80 +1,88 @@
 # PC Turbo
 
-[![Testes](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml/badge.svg)](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml)
+[![Tests](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml/badge.svg)](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml)
 
-Otimizador para Windows 10 e 11, feito em Python com Tkinter. Ele diagnostica o PC, aplica ajustes seguros com um clique, limpa arquivos temporários, cuida de drivers, programas e rede, e guarda o que mudou para você poder desfazer depois.
+A Windows 10 and 11 optimizer written in Python with Tkinter. It checks your PC, applies safe tweaks in one click, cleans temporary files, helps with drivers, apps and the network, and records every change so you can undo it later.
 
-![Tela Otimizações](docs/imagens/otimizacoes.png)
+> The app's interface is in Brazilian Portuguese. Screen names below show the Portuguese label in parentheses.
 
-## O que ele faz
+![Optimizations screen](docs/imagens/otimizacoes.png)
 
-| Tela | Para quê |
+## What it does
+
+| Screen | What it is for |
 |---|---|
-| **Início e Painel** | Nota do PC, uso de CPU e memória, ações recomendadas e o botão **Acelerar meu PC** |
-| **Diagnóstico** | Dispositivos com erro, impressão travada, Microsoft Defender (estado e verificação rápida), atualizações do Windows, relatório HTML e pacote de suporte |
-| **Otimizações** | Ajustes de desempenho reversíveis e **perfis prontos** (Jogos, Trabalho, PC fraco) |
-| **Jogos** | Prioridade alta para qualquer jogo (com o ícone do jogo), perfil para Counter-Strike 2, ajustes de mouse e teclado |
-| **Rede** | Teste de conexão (roteador, internet, perda de pacotes, DNS e download) e reparo da rede (Winsock, TCP/IP e DNS) |
-| **Serviços e Inicialização** | O que roda em segundo plano e o que abre com o Windows, com explicação antes de desligar |
-| **Drivers** | Drivers com atualização no Windows Update, ligados ao aparelho certo, para atualizar um ou todos |
-| **Programas** | Programas desatualizados, instalar e desinstalar pelo winget, backup antes de formatar |
-| **Sistema e Limpeza** | Saúde e velocidade dos discos, saúde da bateria (notebooks), limpeza rápida, o que ocupa espaço e arquivos duplicados |
-| **Restauração** | Histórico de tudo que o PC Turbo mudou, com desfazer; ponto de restauração; Reparar o Windows (DISM e SFC) |
+| **Home and Dashboard** (Início, Painel) | PC score, CPU and memory usage, recommended actions and the **Speed up my PC** button |
+| **Diagnostics** (Diagnóstico) | Devices with errors, stuck print jobs, Microsoft Defender (status and quick scan), Windows updates, HTML report and support pack |
+| **Optimizations** (Otimizações) | Reversible performance tweaks and **ready-made profiles** (Gaming, Work, Low-end PC) |
+| **Games** (Jogos) | High priority for any game (shown with the game's own icon), a Counter-Strike 2 profile, mouse and keyboard tweaks |
+| **Network** (Rede) | Connection test (router, internet, packet loss, DNS and download) and network repair (Winsock, TCP/IP and DNS) |
+| **Services and Startup** (Serviços, Inicialização) | What runs in the background and what starts with Windows, explained before you turn anything off |
+| **Drivers** | Driver updates from Windows Update, matched to the right device, to update one or all |
+| **Apps** (Programas) | Outdated apps, install and uninstall through winget, backup before reinstalling Windows |
+| **System and Cleanup** (Sistema, Limpeza) | Disk health and speed, battery health (laptops), quick cleanup, what is using space and duplicate files |
+| **Restore** (Restauração) | History of everything PC Turbo changed, with undo; restore point; Windows repair (DISM and SFC) |
 
-Também tem busca com **Ctrl+K**, navegação pelo teclado, suporte ao alto contraste e ao tamanho de texto do Windows.
+It also has search with **Ctrl+K**, keyboard navigation, and support for Windows high contrast and text size.
 
-| Diagnóstico | Jogos | Rede |
+| Diagnostics | Games | Network |
 |---|---|---|
-| ![Diagnóstico](docs/imagens/diagnostico.png) | ![Jogos](docs/imagens/jogos.png) | ![Rede](docs/imagens/rede.png) |
+| ![Diagnostics](docs/imagens/diagnostico.png) | ![Games](docs/imagens/jogos.png) | ![Network](docs/imagens/rede.png) |
 
-## Segurança
+## Safety
 
-- **Pergunta antes** de qualquer coisa que apaga, desinstala ou mexe fundo no sistema.
-- **Dá para desfazer:** cada ajuste guarda o valor original, e a tela Restauração volta atrás. Antes dos ajustes maiores, o programa oferece criar um ponto de restauração do Windows.
-- **Usa o próprio Windows:** Windows Update, Microsoft Defender, DISM, SFC e winget. Não instala "aceleradores" de terceiros.
-- **Sem conta e sem telemetria.** Ele só usa a internet no que você pede (atualizações, programas, teste de velocidade) e para procurar uma versão nova dele mesmo.
-- **Nem tudo tem volta:** arquivos apagados pela limpeza, programas desinstalados e drivers instalados não voltam pelo PC Turbo. Por isso ele avisa antes.
+- **Asks first** before anything that deletes, uninstalls or makes deep system changes.
+- **Undo:** every tweak saves the original value, and the Restore screen puts it back. Before bigger changes, it offers to create a Windows restore point.
+- **Uses Windows' own tools:** Windows Update, Microsoft Defender, DISM, SFC and winget. It does not install third-party "boosters".
+- **No account and no telemetry.** It only goes online for what you ask (updates, apps, speed test) and to check for a new version of itself.
+- **Not everything can be undone:** files deleted by cleanup, uninstalled apps and installed drivers cannot be restored by PC Turbo. That is why it warns you first.
 
-## Como usar
+## Getting started
 
-**Pelo instalador** (recomendado): em [Releases](../../releases), baixe o `PC_Turbo_Setup_<versão>.exe` e instale. O Windows pede permissão de administrador ao abrir o programa. Depois disso, as versões novas chegam sozinhas.
+**With the installer** (recommended): go to [Releases](../../releases), download `PC_Turbo_Setup_<version>.exe` and run it. It installs to `Program Files` and asks for administrator permission. After that, new versions arrive on their own.
 
-**Pelo código-fonte:**
+Only download PC Turbo from this repository's Releases page. The `.exe` is not code-signed yet, so Windows SmartScreen may show "Unknown publisher"; click **More info → Run anyway**.
 
-1. Instale o [Python](https://www.python.org/downloads/) 3.10 ou mais novo (testado no 3.14), com o Tkinter (vem marcado por padrão).
-2. Baixe este repositório e dê dois cliques em `Abrir PC Turbo.bat`, ou rode:
+**From source:**
+
+1. Install [Python](https://www.python.org/downloads/) 3.10 or newer (tested on 3.14), with Tkinter (selected by default).
+2. Download this repository and double-click `Abrir PC Turbo.bat`, or run:
    ```
    py -3 PC_Turbo_v6.py
    ```
 
-Não há dependências além do Python: só a biblioteca padrão.
+No dependencies beyond Python's standard library.
 
-## Atualizações
+## Updates
 
-O PC Turbo instalado procura versão nova sozinho ao abrir e se atualiza com um clique, conferindo o SHA-256 do arquivo antes de trocar. Como publicar uma versão nova está em [docs/PUBLICAR.md](docs/PUBLICAR.md).
+The installed app checks for a new version when it opens and updates in one click, verifying the file's SHA-256 before replacing it. It only accepts updates from this repository's Releases. How to publish a new version is in [docs/PUBLICAR.md](docs/PUBLICAR.md) (Portuguese).
 
-## Testes
+## Tests
 
 ```
 py -3 PC_Turbo_v6.py --self-test
 ```
 
-Os testes não mudam nada no Windows.
+The tests do not change anything in Windows.
 
-## Gerar o .exe e o instalador
+## Building the .exe and the installer
 
-Dê dois cliques em `Gerar EXE v6.bat`. Ele roda os testes, gera `dist_v6\PC_Turbo_6.exe` com o [PyInstaller](https://pyinstaller.org), o `atualizacao.json` da atualização automática e o instalador `dist_v6\PC_Turbo_Setup_<versão>.exe` com o [Inno Setup](https://jrsoftware.org/isinfo.php). Se faltar um dos dois, o `.bat` instala só para o seu usuário na primeira vez.
+Double-click `Gerar EXE v6.bat`. It runs the tests, then builds `dist_v6\PC_Turbo_6.exe` with [PyInstaller](https://pyinstaller.org), the `atualizacao.json` update manifest, and the installer `dist_v6\PC_Turbo_Setup_<version>.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php). If either tool is missing, the `.bat` installs it for your user account the first time.
 
-## Para quem vai mexer no código
+## For contributors
 
-O mapa do código, as regras de segurança dos comandos e a atualização automática estão em [docs/ARQUITETURA.md](docs/ARQUITETURA.md). O que mudou em cada versão está no [CHANGELOG.md](CHANGELOG.md).
+The code map, the safety rules for system commands and how auto-update works are in [docs/ARQUITETURA.md](docs/ARQUITETURA.md) (Portuguese). Changes in each version are in [CHANGELOG.md](CHANGELOG.md).
 
-## Requisitos
+## Requirements
 
-- Windows 10 ou 11.
-- Permissão de administrador para a maior parte das ações.
-- winget (Instalador de Aplicativo, já vem no Windows) para a tela Programas.
+- Windows 10 or 11.
+- Administrator permission for most actions.
+- winget (App Installer, included with Windows) for the Apps screen.
 
-## Licença
+## Disclaimer
+
+PC Turbo changes real Windows settings. Most changes can be undone, but you use it at your own risk. Creating a restore point before applying tweaks is recommended. See the license for the full terms.
+
+## License
 
 [MIT](LICENSE).

@@ -1,6 +1,6 @@
 # Roda os testes do PC Turbo a cada push e pull request, num Windows do próprio GitHub.
 # Se algum teste falhar, o commit fica com um X vermelho e o GitHub avisa por e-mail.
-name: Testes
+name: Tests
 
 on:
   push:
