@@ -185,6 +185,19 @@ def svc_running_all():
     if code != 0 or not out: return {}
     return parse_sc_query_all(out)
 
+def running_count(states):
+    """Quantos serviços estão rodando agora, a partir de svc_running_all()."""
+    return sum(1 for st in (states or {}).values() if st == "Running")
+
+def services_summary(now, opt, disabled, total):
+    """Os 3 blocos do topo da tela Serviços: [(número, legenda, cor)]. Cor: "blue", "dim" ou "ok".
+    Depois de otimizar mostra antes e a diferença; sem otimização, quantos do catálogo já estão desligados."""
+    first = ("—" if now is None else str(now), "ativos agora no Windows", "blue")
+    if now is not None and isinstance(opt, dict) and isinstance(opt.get("before"), int) and opt["before"] > now:
+        when = f" desde {opt['at']}" if opt.get("at") else ""
+        return [first, (str(opt["before"]), "ativos antes de otimizar", "dim"), (f"−{opt['before'] - now}", "serviços a menos" + when, "ok")]
+    return [first, (str(total), "no catálogo do PC Turbo", "dim"), (f"{disabled} de {total}", "do catálogo já desligados", "ok")]
+
 SERVICE_LEVEL_LABEL = {"Seguro": "Geralmente opcional", "Avançado": "Avalie seu uso", "Risco": "Não recomendado"}
 
 SERVICE_CATALOG = [

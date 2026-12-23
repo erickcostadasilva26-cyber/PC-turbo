@@ -606,6 +606,21 @@ class ToastManager:
         # O PNG preserva suas cores; não fazemos tint para evitar os ícones "bugados".
 
 
+_TILE3D = {}
+
+def put_tile3d(cv, key, size):
+    """Troca o ícone de traço do canvas pelo ícone 3D colorido (assets/icons3d), no tamanho mais próximo.
+    Sem o arquivo, deixa o desenho de traço como está. Devolve True se trocou."""
+    key = {"diagnostico": "analise", "programas": "atualizar"}.get(key, key)
+    n = min((34, 36, 40, 46), key=lambda s: abs(s - size))
+    path = resource_path(os.path.join("assets", "icons3d", f"{key}_{n}.png"))
+    if not os.path.isfile(path): return False
+    try:
+        if path not in _TILE3D: _TILE3D[path] = tk.PhotoImage(file=path)
+    except tk.TclError: return False
+    cv.delete("all"); cv.create_image(int(cv.cget("width")) / 2, int(cv.cget("height")) / 2, image=_TILE3D[path])
+    return True
+
 def draw_line_icon(cv, key, x, y, c):
     """Ícones de traço num estilo só (substituem os PNGs coloridos misturados da 5.x)."""
     key = {"diagnostico": "analise", "programas": "atualizar"}.get(key, key)   # itens do menu que reusam um ícone
@@ -739,6 +754,12 @@ class NavItem(tk.Canvas):
                 self._photo = tk.PhotoImage(data=data)
             except tk.TclError:
                 self._photo = None
+        # Ícone 3D colorido do menu (assets/menu). Sem o arquivo, volta para o desenho de traço.
+        self._menu_img = None
+        menu_png = resource_path(os.path.join("assets", "menu", f"{key}_{40 if TEXT_SCALE >= 1.2 else 32}.png"))
+        if os.path.isfile(menu_png):
+            try: self._menu_img = tk.PhotoImage(file=menu_png)
+            except tk.TclError: self._menu_img = None
 
         for seq, fn in (("<Button-1>", self._click),
                         ("<Enter>", self._enter),
@@ -818,7 +839,9 @@ class NavItem(tk.Canvas):
             ix = 44
             iy = mid
 
-            if self.key not in ("personalizar",):
+            if self._menu_img is not None:
+                self.create_image(ix, iy, image=self._menu_img)
+            elif self.key not in ("personalizar",):
                 draw_line_icon(self, self.key, ix, iy, C["secondary"] if self.active else _lerp_color(C["dim"], C["text"], t))
             elif self.key == "ferramentas":   # caixa de ferramentas com chave
                 self.create_rectangle(ix-11, iy-7, ix+11, iy+9, outline=self.icon_color, width=2)

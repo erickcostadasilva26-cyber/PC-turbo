@@ -225,7 +225,7 @@ class MaintenancePages:
                                      "Estado do Microsoft Defender, que já vem no Windows. Com outro antivírus ativo, ele fica de lado e isso é normal.")
         busy = self._flag("defender") or self._flag("defender_scan") or self._flag("defender_sig"); d = getattr(self, "defender_result", None)
         scan_running = self._flag("defender_scan")
-        self.btn(actions, "Verificando…" if scan_running else "Verificação rápida", "apply", self.defender_scan, big=True, disabled=busy).pack(side="left", padx=(0, 12))
+        self.btn(actions, "Verificando…" if scan_running else "Verificação rápida", "info", self.defender_scan, big=True, disabled=busy).pack(side="left", padx=(0, 12))
         self.btn(actions, "Atualizando…" if self._flag("defender_sig") else "Atualizar definições", "info", self.defender_signatures, big=True, disabled=busy).pack(side="left")
         if scan_running: self._note(box, "A verificação rápida leva de 5 a 30 minutos. Dá para usar o PC enquanto isso.")
         if d is None or self._flag("defender"): return
@@ -468,7 +468,7 @@ class MaintenancePages:
         box, actions = self._section(parent, "analise", "#402A16", C["warn"], "Relatório e suporte",
                                      "O relatório junta o estado do PC num arquivo para guardar ou mandar para quem vai ajudar. O pacote de suporte também leva os registros do PC Turbo.")
         busy = self._flag("report") or self._flag("support")
-        self.btn(actions, "Gerando…" if self._flag("report") else "Gerar relatório", "apply", self.make_report, big=True, disabled=busy).pack(side="left", padx=(0, 12))
+        self.btn(actions, "Gerando…" if self._flag("report") else "Gerar relatório", "info", self.make_report, big=True, disabled=busy).pack(side="left", padx=(0, 12))
         self.btn(actions, "Montando…" if self._flag("support") else "Pacote de suporte", "info", self.make_support_pack, big=True, disabled=busy).pack(side="left")
         last = SETTINGS.get("last_report")
         if last and os.path.isfile(last):
@@ -697,7 +697,7 @@ class MaintenancePages:
         busy = self._flag("upd_check") or self._flag("upd_apply"); st = getattr(self, "update_state", None)
         if update_url():
             if st and st.get("state") == "available":
-                self.btn(actions, "Atualizando…" if self._flag("upd_apply") else f"Atualizar para {st['version']}", "apply", self.apply_update, big=True, disabled=busy).pack(side="left", padx=(0, 12))
+                self.btn(actions, "Atualizando…" if self._flag("upd_apply") else f"Atualizar para {st['version']}", "go", self.apply_update, big=True, disabled=busy).pack(side="left", padx=(0, 12))
             self.btn(actions, "Procurando…" if self._flag("upd_check") else "Procurar versão nova", "info", self.check_self_update, big=True, disabled=busy).pack(side="left")
         if not frozen: self._note(box, "Instalar e atualizar sozinho funcionam no PC_Turbo_6.exe. Aqui o programa está rodando pelo Python.")
         elif not update_url(): self._note(box, "A atualização automática ainda não está ligada: falta o endereço onde as versões novas ficam publicadas.")
@@ -710,18 +710,53 @@ class MaintenancePages:
         def done(st, err):
             self.update_state = st or {"state": "error", "error": str(err)}
             if st and st.get("state") == "available":
-                self.toast(f"Versão {st['version']} do PC Turbo disponível em Restauração.", "info")
+                if not quiet: self.toast(f"Versão {st['version']} do PC Turbo disponível em Restauração.", "info")
                 if self.current_page != "restauracao": self.nav["restauracao"].set_badge(True)
+                if quiet and getattr(self, "_update_popup_shown", None) != st["version"]:   # ao abrir: aviso no meio da tela (no lugar da notificação)
+                    self._update_popup_shown = st["version"]; self._update_popup(st)
         if quiet:
             threading.Thread(target=lambda: self.ui(done, check_update(), None), daemon=True).start()
         else:
             self._run_bg("upd_check", "restauracao", check_update, done)
 
-    def apply_update(self):
+    def _update_popup(self, st):
+        """Aviso de versão nova ao abrir: cartão arredondado com o que mudou e o botão para instalar ali mesmo.
+        Verde = instalar (algo bom, que conclui); neutro = deixar para depois."""
+        old = getattr(self, "_upd_card", None)
+        if old is not None:
+            try: old.destroy()
+            except tk.TclError: pass
+        bg = C["surface"]
+        card = Card(self.page.master, bg=bg, border=C["ok"], radius=18, pad=24, outer_bg=C["bg"]); self._upd_card = card
+        box = card.content
+        head = tk.Frame(box, bg=bg); head.pack(fill="x")
+        self.icon_chip(head, "atualizar", "#123528", C["ok"], size=44).pack(side="left", padx=(0, 14))
+        tt = tk.Frame(head, bg=bg); tt.pack(side="left", fill="x", expand=True)
+        tk.Label(tt, text="Versão nova do PC Turbo", bg=bg, fg=C["text"], font=(self.font, 15, "bold")).pack(anchor="w")
+        tk.Label(tt, text="Está pronta para instalar, sem perder nada do que você já configurou.", bg=bg, fg=C["dim"], font=(self.font, 9)).pack(anchor="w", pady=(2, 0))
+        vers = tk.Frame(box, bg=bg); vers.pack(anchor="w", pady=(16, 4))
+        StatusBadge(vers, f"Você tem a {VERSION}", bg=bg, fill=C["raised"], fg=C["dim"], outline=C["border"], height=26).pack(side="left")
+        tk.Label(vers, text="→", bg=bg, fg=C["faint"], font=(self.font, 12, "bold")).pack(side="left", padx=8)
+        StatusBadge(vers, f"Nova: {st['version']}", bg=bg, fill="#123528", fg=C["ok_hi"], outline=C["ok"], height=26).pack(side="left")
+        notes = [n for n in str(st.get("notes") or "").splitlines() if n.strip() and "página de versões" not in n]
+        if notes:
+            tk.Label(box, text="O que tem de novo", bg=bg, fg=C["text"], font=(self.font, 10, "bold")).pack(anchor="w", pady=(12, 4))
+            for n in notes[:4]:
+                row = tk.Frame(box, bg=bg); row.pack(fill="x", pady=2)
+                tk.Label(row, text="•", bg=bg, fg=C["ok"], font=(self.font, 10, "bold")).pack(side="left", anchor="n", padx=(2, 8))
+                tk.Label(row, text=n, bg=bg, fg=C["dim"], font=(self.font, 9), wraplength=380, justify="left").pack(side="left", anchor="w")
+        tk.Label(box, text="Leva menos de um minuto: o PC Turbo baixa, confere o arquivo e abre de novo sozinho.", bg=bg, fg=C["faint"],
+                 font=(self.font, 9), wraplength=420, justify="left").pack(anchor="w", pady=(14, 0))
+        foot = tk.Frame(box, bg=bg); foot.pack(fill="x", pady=(16, 0))
+        self.btn(foot, "Instalar agora", "go", lambda: (card.destroy(), self.apply_update(confirm=False)), big=True).pack(side="right")
+        self.btn(foot, "Depois", "ghost", card.destroy, big=True).pack(side="right", padx=(0, 10))
+        card.place(relx=0.5, rely=0.45, anchor="center", width=480); card.lift()
+
+    def apply_update(self, confirm=True):
         st = getattr(self, "update_state", None); exe = running_exe()
         if not st or st.get("state") != "available" or not exe: return
         if self.busy: self.toast("Aguarde a tarefa atual terminar.", "info"); return
-        if not messagebox.askyesno(APP, f"Atualizar o PC Turbo para a versão {st['version']}?\n\nO arquivo baixado é conferido (SHA-256) antes de trocar. O programa fecha e abre de novo sozinho.", parent=self.root): return
+        if confirm and not messagebox.askyesno(APP, f"Atualizar o PC Turbo para a versão {st['version']}?\n\nO arquivo baixado é conferido (SHA-256) antes de trocar. O programa fecha e abre de novo sozinho.", parent=self.root): return
         def work():
             new = download_verified(st, os.path.dirname(exe))
             swap_exe(new, exe)

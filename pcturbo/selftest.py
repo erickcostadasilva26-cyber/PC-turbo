@@ -94,8 +94,21 @@ def self_test():
         App.verify_recommendations(fake)
         return calls == [True] and fake._verify_after_probe is True
     check("Verificar: roda a análise do hardware mesmo depois de abrir o Início", _verify_runs_probe)
+    check("serviços: conta os ativos e mostra o antes e o agora", lambda: running_count({"a": "Running", "b": "Stopped", "c": "Running"}) == 2
+          and services_summary(135, {"before": 142, "at": "23/12 às 09:20"}, 5, 24) == [("135", "ativos agora no Windows", "blue"), ("142", "ativos antes de otimizar", "dim"), ("−7", "serviços a menos desde 23/12 às 09:20", "ok")]
+          and services_summary(135, None, 14, 24)[2] == ("14 de 24", "do catálogo já desligados", "ok") and services_summary(150, {"before": 142}, 0, 24)[1][0] == "24"
+          and services_summary(None, None, 0, 24)[0][0] == "—")
+    _chl = "# x\n\n## 6.3.0 — x\n\n**Novidades**\n- Aviso de **versão** nova\n- Cores `novas`\n\n**Projeto**\n- testes no GitHub\n\n## 6.2.9 — x\n- velho\n"
+    check("atualização: novidades do aviso vêm do CHANGELOG, sem a parte Projeto", lambda: release_notes(_chl, "6.3.0") == "Aviso de versão nova\nCores novas"
+          and release_notes(_chl, "9.9.9") == "" and release_notes(_chl, "6.2.9") == "velho")
+    check("menu: cada tela tem o ícone 3D nos dois tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "menu", f"{k}_{n}.png")))
+          for k in ("inicio", "painel", "diagnostico", "desempenho", "jogos", "rede", "servicos", "inicializacao", "drivers", "programas", "sistema", "limpeza", "restauracao") for n in (32, 40)))
+    check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))
+          for k in ("inicio", "painel", "desempenho", "jogos", "rede", "servicos", "inicializacao", "drivers", "sistema", "limpeza", "restauracao", "disco",
+                    "ferramentas", "atualizar", "busca", "ram", "analise", "check", "cpu", "gpu", "wifi", "ethernet", "bluetooth", "audio", "camera",
+                    "mouse", "teclado", "usb", "impressora", "placa") for n in (34, 36, 40, 46)))
     check("visual: dois secundários na mesma linha não ficam iguais", lambda: _two_buttons() == ("info", "tertiary"))
-    check("visual: um destaque só (botão secundário com borda vermelha)", lambda: C["primary"] == C["ember"] and App.BTN_STYLES["info"][2:] == (C["ember"], C["ember"]))
+    check("visual: psicologia das cores (vermelho principal, azul só lê, verde devolve)", lambda: C["primary"] == C["ember"] and App.BTN_STYLES["info"][2:] == (C["blue"], C["blue"]) and App.BTN_STYLES["go"][3] == C["ok"])
     # Programas desatualizados (winget)
     _wg_pt = ("Nome          ID            Versão   Disponível Origem\r\n"
               "-----------------------------------------------------------\r\n"

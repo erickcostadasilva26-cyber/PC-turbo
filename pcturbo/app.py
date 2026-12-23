@@ -26,18 +26,21 @@ class App(MaintenancePages):
         # Ação secundária com cor (ex.: "Mostrar os outros 20"): tom suave do destaque, sem competir com o botão principal.
         "soft": ("#3D1825", "#FFFFFF", C["ember"]),
         # Pronto para executar (ex.: "Atualizar selecionados" com algo marcado). Verde escuro: texto branco legível.
-        "go": ("#15803D", "#FFFFFF", C["ok"]),
-        # Ação secundária (Procurar, Verificar, Mostrar...): vinho com borda vermelha e texto branco, para achar de bater o olho
-        # sem competir com o vermelho cheio do botão principal. O 4º valor é a cor da borda.
-        "info": ("#4A1A2B", "#FFFFFF", C["ember"], C["ember"]),
+        "go": ("#15803D", "#FFFFFF", C["ok"], C["ok"]),
+        # Psicologia das cores: vermelho = ação principal ou o que apaga/desliga; verde = devolve ou conclui;
+        # azul = só lê, não muda nada. O 4º valor é a cor da borda.
+        # Azul (Verificar, Procurar, Testar, Analisar, Mostrar...): calma e confiança, convida a clicar sem medo.
+        "info": ("#173A5E", "#FFFFFF", C["blue"], C["blue"]),
+        # Vermelho escuro com borda: desfaz tudo de uma vez, diferente de um botão comum.
+        "danger_strong": ("#4A1A22", "#FFFFFF", C["risk"], C["risk"]),
         # Terceira ação da mesma linha (ex.: "Gerenciador de Dispositivos" ao lado de "Verificar de novo"): neutra com borda
         # clara. btn() troca sozinho o 2º secundário de uma linha para este, para dois botões iguais não ficarem lado a lado.
         "tertiary": ("#2E2E46", "#FFFFFF", C["ember"], "#6B6B8A"),
         # Cancelar/Fechar: neutro, mas com borda clara para não sumir no fundo.
         "ghost": (C["raised"], C["text"], C["border"], C["faint"]),
         # Botões de ação do painel principal: muito mais visíveis que o ghost comum.
-        "hero_scan": ("#4A1A2B", "#FFFFFF", C["ember"], C["ember"]),
-        "hero_verify": ("#4A1A2B", "#FFFFFF", C["ember"], C["ember"]),
+        "hero_scan": ("#173A5E", "#FFFFFF", C["blue"], C["blue"]),
+        "hero_verify": ("#173A5E", "#FFFFFF", C["blue"], C["blue"]),
         "hero_review": (C["ember"], "#FFFFFF", C["ember_hi"]),
         "hero_ram": ("#4A1A2B", "#FFFFFF", C["ember"], C["ember"]),
     }
@@ -1277,7 +1280,7 @@ class App(MaintenancePages):
         inner = card.content
         icon = tk.Canvas(inner, width=36, height=36, bg=C["surface"], highlightthickness=0)
         icon.create_polygon(_round_pts(0, 0, 36, 36, 11), smooth=True, fill=icon_bg, outline="")
-        draw_line_icon(icon, task.group, 18, 18, icon_fg); icon.pack(anchor="w", pady=(0, 10))
+        draw_line_icon(icon, task.group, 18, 18, icon_fg); put_tile3d(icon, task.group, 36); icon.pack(anchor="w", pady=(0, 10))
         tk.Label(inner, text=task.title, bg=C["surface"], fg=(C["faint"] if disabled else C["text"]), font=(self.font, 11, "bold"), wraplength=250, justify="left", anchor="w").pack(anchor="w")
         tk.Label(inner, text=task.summary, bg=C["surface"], fg=(C["faint"] if disabled else C["dim"]), font=(self.font, 9), wraplength=250, justify="left", anchor="w", height=3).pack(anchor="w", fill="x", pady=(6, 12))
         foot = tk.Frame(inner, bg=C["surface"]); foot.pack(fill="x", side="bottom")
@@ -1342,7 +1345,7 @@ class App(MaintenancePages):
     def icon_chip(self, parent, key, fill, color, size=34):
         cv = tk.Canvas(parent, width=size, height=size, bg=_bg_of(parent), highlightthickness=0)
         cv.create_polygon(_round_pts(0, 0, size, size, 10), smooth=True, fill=fill, outline="")
-        draw_line_icon(cv, key, size / 2, size / 2, color)
+        draw_line_icon(cv, key, size / 2, size / 2, color); put_tile3d(cv, key, size)
         return cv
 
     def metric_card(self, parent, icon, icon_bg, icon_fg, badge, label, value):
@@ -1352,7 +1355,8 @@ class App(MaintenancePages):
         top = tk.Frame(inner, bg=C["surface"]); top.pack(fill="x")
         chip = tk.Canvas(top, width=34, height=34, bg=C["surface"], highlightthickness=0)
         chip.create_polygon(_round_pts(0, 0, 34, 34, 10), smooth=True, fill=icon_bg, outline="")
-        draw_line_icon(chip, {"🖥": "cpu", "🎮": "gpu", "💾": "ram", "🗄": "disco"}.get(icon, icon), 17, 17, icon_fg)
+        ikey = {"🖥": "cpu", "🎮": "gpu", "💾": "ram", "🗄": "disco"}.get(icon, icon)
+        draw_line_icon(chip, ikey, 17, 17, icon_fg); put_tile3d(chip, ikey, 34)
         chip.pack(side="left")
         if badge:
             tk.Label(top, text=badge, bg=icon_bg, fg=icon_fg, font=(self.font, 9, "bold"), padx=8, pady=2).pack(side="right", anchor="n")
@@ -1492,7 +1496,7 @@ class App(MaintenancePages):
         badge=tk.Frame(left,bg=C['raised']); badge.pack(fill='x')
         icon=tk.Canvas(badge,width=46,height=46,bg=C['raised'],highlightthickness=0)
         icon.create_polygon(_round_pts(0,0,46,46,13),smooth=True,fill=C['ember'],outline='')
-        draw_line_icon(icon,'analise',23,23,'#FFFFFF'); icon.pack(side='left')
+        draw_line_icon(icon,'analise',23,23,'#FFFFFF'); put_tile3d(icon,'analise',46); icon.pack(side='left')
         mid=tk.Frame(badge,bg=C['raised']); mid.pack(side='left',fill='x',expand=True,padx=16)
         tk.Label(mid,text='Análise detalhada do PC',bg=C['raised'],fg=C['text'],font=(self.font,15,'bold')).pack(anchor='w')
         self.hero_sub=tk.Label(mid,text='Clique em Verificar para analisar o Windows e revisar as melhorias sugeridas.',bg=C['raised'],fg=C['dim'],font=(self.font,10),wraplength=520,justify='left'); self.hero_sub.pack(anchor='w',pady=(3,0))
@@ -1502,7 +1506,7 @@ class App(MaintenancePages):
         # Verificar: botão verde largo e arredondado, no padrão visual de
         # ferramentas de manutenção/driver scanners. Fica alinhado ao Liberar RAM.
         self.verify_btn = self.btn(
-            mon, "Verificar", "apply", self.verify_recommendations,
+            mon, "Verificar", "info", self.verify_recommendations,
             height=38, padx=18, width=132, pulse=True, icon_data=LUPA_ICON_DATA, icon_size=18
         )
         self.verify_btn.pack(side="left", padx=(14, 0))
@@ -1765,7 +1769,7 @@ class App(MaintenancePages):
                 bg,fg=palette.get(cat,('#173B5C','#80C6FF'))
                 card=Card(cell,bg=C['surface'],hover_border=C['blue'],pad=17,outer_bg=C['bg']); card.pack(fill='both',expand=True)
                 inner=card.content; icon=tk.Canvas(inner,width=36,height=36,bg=C['surface'],highlightthickness=0)
-                icon.create_polygon(_round_pts(0,0,36,36,11),smooth=True,fill=bg,outline=''); draw_line_icon(icon,(task.group if task else {'Inicialização':'inicializacao','Armazenamento':'limpeza'}.get(cat,'desempenho')),18,18,fg); icon.pack(anchor='w',pady=(0,14))
+                icon.create_polygon(_round_pts(0,0,36,36,11),smooth=True,fill=bg,outline=''); ikey=(task.group if task else {'Inicialização':'inicializacao','Armazenamento':'limpeza'}.get(cat,'desempenho')); draw_line_icon(icon,ikey,18,18,fg); put_tile3d(icon,ikey,36); icon.pack(anchor='w',pady=(0,14))
                 tk.Label(inner,text=title,bg=C['surface'],fg=C['text'],font=(self.font,11,'bold'),wraplength=wrap,justify='left').pack(anchor='w')
                 tk.Label(inner,text=desc,bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=wrap,justify='left',height=3,anchor='nw').pack(anchor='w',fill='x',pady=(6,12))
                 foot=tk.Frame(inner,bg=C['surface']); foot.pack(fill='x',side='bottom')
@@ -1854,7 +1858,7 @@ class App(MaintenancePages):
         icon_fill = {"desempenho":"#203B5B","jogos":"#174734","rede":"#203F63","servicos":"#4A3A18","inicializacao":"#3A274F","sistema":"#243D4B","limpeza":"#4B2B1B"}.get(task.group,"#263140")
         chip = tk.Canvas(top, width=34, height=34, bg=C["surface"], highlightthickness=0)
         chip.create_polygon(_round_pts(1,1,33,33,10),smooth=True,fill=icon_fill,outline="")
-        draw_line_icon(chip, task.group, 17, 17, "#FFFFFF")
+        draw_line_icon(chip, task.group, 17, 17, "#FFFFFF"); put_tile3d(chip, task.group, 34)
         chip.pack(side="left", padx=(0, 8))
         tk.Label(top, text=task.title, bg=C["surface"], fg=(C["faint"] if disabled else C["text"]), font=(self.font, 10, "bold"), wraplength=150, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
         state_lbl = StatusBadge(top, "", bg=C["surface"], fill=C["surface"], fg=C["dim"], outline=C["border"], height=24)
@@ -2326,8 +2330,16 @@ class App(MaintenancePages):
         self.header("Serviços do Windows", "Estado real de cada serviço nesta máquina, com explicação antes de sugerir desativar.")
         summary = self.surface(pad=18, pady=(16, 8))
         head = tk.Frame(summary, bg=C["surface"]); head.pack(fill="x")
-        tk.Label(head, text=f"{len(SERVICE_CATALOG)} serviços catalogados", bg=C["surface"], fg=C["text"], font=(self.font, 12, "bold")).pack(side="left")
-        self.btn(head, "Verificar serviços", "hero_review", self.verify_services, big=True, pulse=True, icon_data=LUPA_ICON_DATA, icon_size=18).pack(side="right")
+        self.btn(head, "Verificar serviços", "info", self.verify_services, big=True, pulse=True, icon_data=LUPA_ICON_DATA, icon_size=18).pack(side="right", padx=(16, 0))
+        # Três blocos lado a lado: ativos agora, antes de otimizar (ou catálogo) e quanto diminuiu (ou já desligados).
+        tiles = tk.Frame(head, bg=C["surface"]); tiles.pack(side="left", fill="x", expand=True)
+        tiles.grid_columnconfigure((0, 1, 2), weight=1, uniform="svc")
+        self._svc_tiles = []
+        for col in range(3):
+            card = Card(tiles, bg=C["raised"], pad=14, outer_bg=C["surface"]); card.grid(row=0, column=col, sticky="nsew", padx=(0, 10))
+            num = tk.Label(card.content, text="…", bg=C["raised"], fg=C["text"], font=(self.display_font, 24, "bold")); num.pack(anchor="w")
+            cap = tk.Label(card.content, text="", bg=C["raised"], fg=C["dim"], font=(self.font, 9)); cap.pack(anchor="w")
+            self._svc_tiles.append((num, cap))
         self.services_host = tk.Frame(self.page.body, bg=C["bg"]); self.services_host.pack(fill="x")
         self._render_service_list()
         tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
@@ -2337,6 +2349,12 @@ class App(MaintenancePages):
         for w in self.services_host.winfo_children(): w.destroy()
         grid = CardGrid(self.services_host, self._cols_current)
         snap = svc_running_all()
+        disabled = sum(1 for e in SERVICE_CATALOG if svc_start_type(e[0]) == 4)
+        colors = {"blue": C["blue"], "dim": C["text"], "ok": C["ok"]}
+        for (num, cap), (big, text, color) in zip(getattr(self, "_svc_tiles", []),
+                                                  services_summary(running_count(snap) if snap else None, SETTINGS.get("services_opt"), disabled, len(SERVICE_CATALOG))):
+            try: num.configure(text=big, fg=colors[color]); cap.configure(text=text)
+            except tk.TclError: pass
         for e in SERVICE_CATALOG: grid.add(lambda cell, e=e: self.service_card(cell, e, snap))
         grid.pack(fill="x", padx=28, pady=(6, 6))
         self.reveal_grid(grid)
@@ -2366,7 +2384,7 @@ class App(MaintenancePages):
         brow = tk.Frame(inner, bg=C["surface"]); brow.pack(fill="x")
         self.btn(brow, "Detalhes", "details", lambda e=entry: self.show_service_details(e)).pack(side="left")
         if installed:
-            if start == 4: self.btn(brow, "Reativar", "apply", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
+            if start == 4: self.btn(brow, "Reativar", "go", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
             else: self.btn(brow, "Desativar", "disable", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
 
     def toggle_service(self, name, label):
@@ -2378,6 +2396,7 @@ class App(MaintenancePages):
         if not self.console_visible: self.toggle_console()
         def work():
             action_id=JOURNAL.begin_action(f"Serviço · {label}"); ok=True
+            before = running_count(svc_running_all()) if cur != 4 else None
             try:
                 JOURNAL.record_service(name,cur)
                 if cur != 4:
@@ -2386,6 +2405,7 @@ class App(MaintenancePages):
                     if code!=0: self.console(f"atenção     {name}: sc stop retornou {code}")
                     if svc_start_type(name)!=4: raise RuntimeError('validação do serviço falhou')
                     self.console(f"desativado  {name}"); msg=f"{label} foi desativado."
+                    self._save_services_opt(before)
                 else:
                     # Descobre a configuração anterior em ações anteriores; o registro
                     # recém-criado nesta ação representa o estado atual (4).
@@ -2402,6 +2422,13 @@ class App(MaintenancePages):
                 ok=False; msg=f"Falha: {ex}"; JOURNAL.end_action(action_id,"failed",msg); self.console(f"falhou      {name}: {ex}")
             self.busy=False; self.ui(lambda:self._rerender("servicos")); self.toast(msg,"ok" if ok else "warn")
         threading.Thread(target=work,daemon=True).start()
+
+    def _save_services_opt(self, before):
+        """Guarda quantos serviços rodavam antes de otimizar e quantos depois, para o resumo da tela."""
+        if not before: return
+        time.sleep(1)   # dá tempo do serviço parado sair da lista de ativos
+        after = running_count(svc_running_all())
+        if after: save_settings(services_opt={"before": int(before), "after": int(after), "at": datetime.now().strftime("%d/%m às %H:%M")})
 
     def verify_services(self):
         """Abre uma janela dedicada para verificar e selecionar serviços."""
@@ -2574,6 +2601,7 @@ class App(MaintenancePages):
         self.busy=True
         def work():
             action_id=JOURNAL.begin_action("Serviços selecionados"); changed=failures=0
+            before = running_count(svc_running_all())
             try:
                 for n,l in pending:
                     cur=svc_start_type(n)
@@ -2582,6 +2610,7 @@ class App(MaintenancePages):
                     if not svc_set_start(n,4): failures+=1; continue
                     run(["sc","stop",n],timeout=25); changed+=1
                 JOURNAL.end_action(action_id,"completed" if not failures else "partial",f"{changed} alterados; {failures} falhas")
+                if changed: self._save_services_opt(before)
                 def finish_services():
                     w = getattr(self, "service_review_window", None)
                     if w:
@@ -2703,7 +2732,7 @@ class App(MaintenancePages):
         tk.Label(inner, text=(cmd[:60] + "…") if len(cmd) > 60 else cmd, bg=C["raised"], fg=C["dim"], font=("Consolas", 8), wraplength=250, justify="left", anchor="w").pack(anchor="w", pady=(8, 10))
         brow = tk.Frame(inner, bg=C["raised"]); brow.pack(fill="x")
         self.btn(brow, "Detalhes", "details", lambda it=item: self.show_startup_details(it)).pack(side="left")
-        if item["disabled"]: self.btn(brow, "Ativar", "apply", lambda it=item: self._toggle_startup(it)).pack(side="right")
+        if item["disabled"]: self.btn(brow, "Ativar", "go", lambda it=item: self._toggle_startup(it)).pack(side="right")
         else: self.btn(brow, "Desativar", "disable", lambda it=item: self._toggle_startup(it)).pack(side="right")
 
     def _toggle_startup(self,item):
@@ -2842,7 +2871,7 @@ class App(MaintenancePages):
         top = tk.Frame(inner, bg=C["raised"]); top.pack(fill="x")
         chip = tk.Canvas(top, width=34, height=34, bg=C["raised"], highlightthickness=0)
         chip.create_polygon(_round_pts(0, 0, 34, 34, 10), smooth=True, fill=ibg, outline="")
-        draw_line_icon(chip, icon, 17, 17, ifg)
+        draw_line_icon(chip, icon, 17, 17, ifg); put_tile3d(chip, icon, 34)
         chip.pack(side="left", padx=(0, 10))
         nm = d["name"] if len(d["name"]) <= 48 else d["name"][:46] + "…"   # nomes de chipset Intel passam de 80 letras
         tk.Label(top, text=nm, bg=C["raised"], fg=C["text"], font=(self.font, 10, "bold"), wraplength=160, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
@@ -2863,7 +2892,7 @@ class App(MaintenancePages):
         w, body, footer = self._detail_shell(d["name"])
         title = tk.Frame(body, bg=C["detail"]); title.pack(anchor="w", padx=30, pady=(24, 8))
         chip = tk.Canvas(title, width=40, height=40, bg=C["detail"], highlightthickness=0)
-        chip.create_polygon(_round_pts(0, 0, 40, 40, 12), smooth=True, fill=ibg, outline=""); draw_line_icon(chip, icon, 20, 20, ifg)
+        chip.create_polygon(_round_pts(0, 0, 40, 40, 12), smooth=True, fill=ibg, outline=""); draw_line_icon(chip, icon, 20, 20, ifg); put_tile3d(chip, icon, 40)
         chip.pack(side="left", padx=(0, 12))
         tk.Label(title, text=d["name"], bg=C["detail"], fg=C["text"], font=(self.font, 16, "bold")).pack(side="left")
         self._sec(body, "Dispositivo")
@@ -2950,11 +2979,11 @@ class App(MaintenancePages):
         rp=self.surface(pad=20,pady=(16,8),hover=C['blue'])
         head0=tk.Frame(rp,bg=C['surface']); head0.pack(fill='x')
         tk.Label(head0,text='Ponto de restauração do Windows',bg=C['surface'],fg=C['text'],font=(self.font,13,'bold')).pack(side='left')
-        self.btn(head0,'Criar agora','info',self.run_restore_point,big=True).pack(side='right')
+        self.btn(head0,'Criar agora','go',self.run_restore_point,big=True).pack(side='right')
         tk.Label(rp,text='Use isso antes de mudanças importantes. O ponto é criado pelo próprio Windows.',bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=700,justify='left').pack(anchor='w',pady=(9,0))
         box=self.surface(pad=20,pady=(7,8),hover=C['warn']); head=tk.Frame(box,bg=C['surface']); head.pack(fill='x')
         actions=JOURNAL.get_actions(); tk.Label(head,text=f'Histórico · {len(actions)} execuções',bg=C['surface'],fg=C['text'],font=(self.font,13,'bold')).pack(side='left')
-        self.btn(head,'Desfazer tudo','danger',self.undo_all,big=True).pack(side='right')
+        self.btn(head,'Desfazer tudo','danger_strong',self.undo_all,big=True).pack(side='right')
         if not actions:
             tk.Label(box,text='Nada foi alterado ainda.',bg=C['surface'],fg=C['dim'],font=(self.font,10)).pack(anchor='w',pady=(10,0))
         else:
@@ -2967,7 +2996,7 @@ class App(MaintenancePages):
                 tk.Label(info,text=action.get('label','Execução'),bg=C['raised'],fg=C['text'],font=(self.font,10,'bold')).pack(anchor='w')
                 tk.Label(info,text=f"{when} · {action.get('entries',0)} alterações registradas",bg=C['raised'],fg=C['faint'],font=(self.font, 9)).pack(anchor='w',pady=(2,0))
                 tk.Label(row,text=status_text,bg=C['raised'],fg=status_color,font=(self.font, 9,'bold')).pack(side='left',padx=8)
-                if status!='restored' and action.get('entries',0): self.btn(row,'Restaurar','danger_ghost',lambda aid=action.get('id'):self.undo_action(aid)).pack(side='right',padx=10)
+                if status!='restored' and action.get('entries',0): self.btn(row,'Restaurar','go',lambda aid=action.get('id'):self.undo_action(aid)).pack(side='right',padx=10)
         tk.Label(box,text='O histórico da versão 3.x é importado automaticamente como uma única execução.',bg=C['surface'],fg=C['faint'],font=(self.font, 9),wraplength=760,justify='left').pack(anchor='w',pady=(10,0))
         tk.Frame(self.page.body,bg=C['bg'],height=30).pack()
 
@@ -3191,7 +3220,7 @@ class App(MaintenancePages):
         footer=tk.Frame(w,bg=C['raised'],highlightbackground=C['border'],highlightthickness=1,height=70); self._dock_footer(footer); footer.pack_propagate(False)
         if action_id: self.btn(footer,'Ver histórico','info',lambda:(w.destroy(),self.show('restauracao')),big=True).pack(side='right',padx=12,pady=12)
         self.btn(footer,'Fechar','apply',w.destroy,big=True).pack(side='right',padx=6,pady=12)
-        if action_id and title==ONE_CLICK_LABEL and okc: self.btn(footer,'Desfazer tudo','danger_ghost',lambda aid=action_id:(w.destroy(),self.undo_action(aid)),big=True).pack(side='left',padx=12,pady=12)
+        if action_id and title==ONE_CLICK_LABEL and okc: self.btn(footer,'Desfazer tudo','danger_strong',lambda aid=action_id:(w.destroy(),self.undo_action(aid)),big=True).pack(side='left',padx=12,pady=12)
 
     def ask_main_yes_no(self, text):
         """Pergunta sim/não na thread da interface e espera a resposta (para usar dentro de threads de trabalho)."""

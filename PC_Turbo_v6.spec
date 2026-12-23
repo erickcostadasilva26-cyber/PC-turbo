@@ -5,7 +5,7 @@ a = Analysis(
     ['PC_Turbo_v6.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets\\pc_turbo.ico', '.'), ('CHANGELOG.md', '.'), ('assets\\pc_turbo_icon.png', 'assets'), ('assets\\pc_turbo_icon_34.png', 'assets')],
+    datas=[('assets\\pc_turbo.ico', '.'), ('CHANGELOG.md', '.'), ('assets\\menu\\*.png', 'assets\\menu'), ('assets\\icons3d\\*.png', 'assets\\icons3d'), ('assets\\pc_turbo_icon.png', 'assets'), ('assets\\pc_turbo_icon_34.png', 'assets')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

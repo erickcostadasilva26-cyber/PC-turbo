@@ -231,6 +231,20 @@ def build_manifest(version, exe_bytes, notes=""):
     return {"version": version, "url": UPDATE_EXE_URL.format(version=version), "sha256": hashlib.sha256(exe_bytes).hexdigest(),
             "notes": notes or f"PC Turbo {version}. O que mudou está na página de versões do projeto no GitHub."}
 
+def release_notes(changelog, version, limit=4):
+    """Até `limit` itens da seção da versão no CHANGELOG, um por linha, sem a parte "Projeto" (é de quem desenvolve)."""
+    out, inside, keep = [], False, True
+    for line in str(changelog or "").splitlines():
+        m = re.match(r"##\s+(\d+(?:\.\d+)+)", line)
+        if m: inside = m.group(1) == version; keep = True; continue
+        s = line.strip()
+        if not inside or not s: continue
+        if s.startswith("**") and s.endswith("**"): keep = s.strip("*").strip().lower() != "projeto"; continue
+        if keep and s.startswith(("-", "*")):
+            item = s.lstrip("-* ").replace("**", "").replace("`", "")
+            out.append(item if len(item) <= 95 else item[:92].rsplit(" ", 1)[0].rstrip(",;:") + "…")   # curto: cabe em 2 linhas no aviso
+    return "\n".join(out[:limit])
+
 def update_url():
     return (CUSTOM.get("update_url") or UPDATE_MANIFEST_URL or "").strip()
 

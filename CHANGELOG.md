@@ -1,5 +1,14 @@
 # O que mudou no PC Turbo
 
+## 6.2.5 — dezembro de 2026
+
+**Novidades**
+- Menu lateral com ícones 3D coloridos, uma cor para cada tela (os originais em 256 px ficam na pasta `icones`).
+- Os ícones de dentro das telas também ficaram 3D, no mesmo padrão do menu: seções, cartões do Painel (processador, placa de vídeo, memória, disco), dispositivos, drivers e ações recomendadas.
+- Aviso de versão nova ao abrir: um cartão arredondado no meio da tela mostra a versão que você tem, a nova, o que mudou e o botão "Instalar agora".
+- Psicologia das cores nos botões: vermelho para a ação principal e para o que apaga ou desliga; verde para o que devolve ou conclui (Reativar, Ativar, Restaurar, Criar ponto de restauração, Atualizar o PC Turbo); azul para o que só lê (Verificar, Procurar, Testar, Analisar, Gerar relatório).
+- Serviços: três blocos no topo da tela. Sempre: quantos serviços do Windows estão rodando agora. Depois de desativar serviços pelo PC Turbo: quantos rodavam antes e quantos a menos (ex.: 122 antes, 115 agora, −7). Antes disso: quantos do catálogo já estão desligados.
+
 ## 6.2.4 — dezembro de 2026
 
 **Projeto**
