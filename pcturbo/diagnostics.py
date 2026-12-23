@@ -253,7 +253,31 @@ def self_in_use(item):
     pid = str(item.get("id") or "")
     return pid == f"Python.Python.{sys.version_info[0]}.{sys.version_info[1]}" or pid == "Python.Launcher"
 
-def run_winget_updates(items, log, progress=lambda i, n, it: None, wait=time.sleep):
+def installer_url(text):
+    """Endereço do instalador na saída do `winget show` (qualquer idioma: "Installer Url:" / "URL do instalador:")."""
+    for line in str(text or "").splitlines():
+        if "nstal" in line.lower():
+            m = re.search(r"https://\S+", line)
+            if m: return m.group(0)
+    return ""
+
+def download_size(pid, source=None):
+    """Tamanho em bytes do instalador que o winget vai baixar (só pergunta ao servidor, não baixa). None se não souber."""
+    if not WINGET_ID_RE.fullmatch(str(pid or "")): return None
+    code, out = run(["winget", "show", "--id", pid, "--exact", *source_args(source), "--accept-source-agreements", "--disable-interactivity"],
+                    timeout=40, encoding="utf-8")
+    url = installer_url(out) if code == 0 else ""
+    if not url: return None
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Mozilla/5.0 PC-Turbo"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            n = int(resp.headers.get("Content-Length") or 0)
+        return n or None
+    except Exception:
+        return None
+
+def run_winget_updates(items, log, progress=lambda i, n, it: None, wait=time.sleep, on_size=None):
     """Atualiza um por um, na ordem. Falha de um não para os outros. Devolve (atualizados, falhas);
     falhas = [(item, motivo)]. Itens atualizados que pedem reinício vêm com "reboot": True."""
     done, failed = [], []
@@ -266,6 +290,8 @@ def run_winget_updates(items, log, progress=lambda i, n, it: None, wait=time.sle
         except ValueError as ex:
             log(f"pulado      {it.get('name')}: {ex}"); failed.append((it, "ID inválido")); continue
         log(f"atualizando {it['name']} ({it.get('current')} para {it.get('available')})")
+        if on_size:   # o tamanho é buscado ao lado, para não atrasar a atualização
+            threading.Thread(target=lambda it=it: on_size(it, download_size(it.get("id"), it.get("source"))), daemon=True).start()
         for tentativa in (1, 2):
             code, out = run(cmd, timeout=1800, encoding="utf-8")
             if code >= 0 and (int(code) & 0xFFFFFFFF) in WINGET_RETRY and tentativa == 1:

@@ -554,11 +554,11 @@ class App(MaintenancePages):
 
     def log_anchor(self): return self.console_frame.master.pack_slaves()[-1]
 
-    def work_popup(self, title):
+    def work_popup(self, title, hint=""):
         """Cartão no meio da tela enquanto o PC Turbo muda algo. set_status mostra cada passo nele e o fecha no "Pronto."."""
-        self.ui(self._work_popup_open, title)
+        self.ui(self._work_popup_open, title, hint)
 
-    def _work_popup_open(self, title):
+    def _work_popup_open(self, title, hint=""):
         self._work_popup_close()
         bg = C["surface"]
         card = tk.Frame(self.page.master, bg=bg, highlightthickness=1, highlightbackground=C["ember"])
@@ -570,17 +570,32 @@ class App(MaintenancePages):
         tk.Label(txt, text=title, bg=bg, fg=C["text"], font=(self.font, 12, "bold")).pack(anchor="w")
         step = tk.Label(txt, text="Começando…", bg=bg, fg=C["dim"], font=(self.font, 9), wraplength=320, justify="left")
         step.pack(anchor="w", pady=(2, 0))
+        detail = tk.Label(txt, text="", bg=bg, fg=C["ok"], font=(self.font, 9, "bold")); detail.pack(anchor="w", pady=(2, 0))
         bar = tk.Canvas(card, width=380, height=6, bg=C["border"], highlightthickness=0); bar.pack(padx=22, pady=(10, 8))
         fill = bar.create_rectangle(0, 0, 0, 6, fill=C["ember"], width=0)
-        tk.Label(card, text="Não feche o PC Turbo até terminar.", bg=bg, fg=C["faint"], font=(self.font, 9)).pack(anchor="w", padx=22, pady=(0, 16))
+        clock = tk.Label(card, text="", bg=bg, fg=C["dim"], font=(self.font, 9)); clock.pack(anchor="w", padx=22)
+        tk.Label(card, text=(hint + " " if hint else "") + "Não feche o PC Turbo até terminar.", bg=bg, fg=C["faint"], font=(self.font, 9),
+                 wraplength=380, justify="left").pack(anchor="w", padx=22, pady=(2, 16))
         card.place(relx=0.5, rely=0.42, anchor="center"); card.lift()
-        self._wp = wp = {"card": card, "step": step, "bar": bar, "fill": fill, "angle": 90}
+        self._wp = wp = {"card": card, "step": step, "detail": detail, "bar": bar, "fill": fill, "angle": 90, "t0": time.monotonic(), "shown": -1}
         def turn():
             if getattr(self, "_wp", None) is not wp: return
+            secs = int(time.monotonic() - wp["t0"])
+            if secs != wp["shown"]:   # relógio: mostra que não travou quando um passo demora
+                wp["shown"] = secs
+                try: clock.configure(text=f"Rodando há {secs // 60} min {secs % 60:02d} s" if secs >= 60 else f"Rodando há {secs} s")
+                except tk.TclError: return
             wp["angle"] = (wp["angle"] - 14) % 360
             try: spin.itemconfig(arc, start=wp["angle"]); card.after(30, turn)
             except tk.TclError: pass
         turn()
+
+    def work_detail(self, text):
+        """Segunda linha do cartão de progresso (ex.: tamanho do download)."""
+        def _do():
+            wp = getattr(self, "_wp", None)
+            if wp: wp["detail"].configure(text=text)
+        self.ui(_do)
 
     def _work_popup_close(self):
         wp = getattr(self, "_wp", None); self._wp = None
@@ -843,7 +858,9 @@ class App(MaintenancePages):
         if getattr(self,"_probe_running",False):
             self._verify_after_probe=True
             return
-        if not self.info and not self.metrics:
+        # Sem a análise do hardware ainda: roda ela antes. Antes checava "not self.metrics", mas a tela Início já
+        # preenche metrics (espaço livre) e aí a análise nunca rodava: Processador, Placa de vídeo e Sistema ficavam vazios.
+        if not getattr(self,'diagnosis_ready',False) or not self.info:
             self._verify_after_probe=True
             self._start_probe(user_requested=True)
             return
@@ -2092,21 +2109,27 @@ class App(MaintenancePages):
         names = "\n".join(f"• {it['name']}" for it in items[:10]) + (f"\n… e mais {len(items) - 10}" if len(items) > 10 else "")
         if not messagebox.askyesno(APP, f"Atualizar {len(items)} {'programa' if len(items) == 1 else 'programas'}?\n\n{names}\n\n"
                                    "Os programas podem fechar durante a atualização. Salve o que estiver aberto neles antes.", parent=self.root): return
-        self.busy = True; self._programs_updating = True; self.work_popup("Atualizando programas")
+        self.busy = True; self._programs_updating = True
+        self.work_popup("Atualizando programas", "Cada programa é baixado e instalado escondido pelo winget; os grandes podem levar vários minutos.")
         if not self.console_visible: self.toggle_console()
         if self.current_page == "programas": self._rerender("programas")
         def work():
             try:
-                done, failed = run_winget_updates(items, self.console,
-                    lambda i, n, it: self.set_status(f"Atualizando {i} de {n}: {it['name']}", int(100 * (i - 1) / n)))
+                current = {}
+                def progress(i, n, it):
+                    current["id"] = it.get("id"); self.work_detail("Vendo o tamanho do download…")
+                    self.set_status(f"Atualizando {i} de {n}: {it['name']}", int(100 * (i - 1) / n))
+                def on_size(it, size):
+                    if current.get("id") != it.get("id"): return   # chegou atrasado: já está em outro programa
+                    self.work_detail(f"Tamanho do download: {human(size)}" if size else "Tamanho do download: o site não informou")
+                    if size: self.console(f"tamanho      {it['name']}: {human(size)}")
+                done, failed = run_winget_updates(items, self.console, progress, on_size=on_size)
                 reboot = any(d.get("reboot") for d in done)
                 if failed and done: msg, kind = f"{len(done)} atualizados; {len(failed)} não atualizaram.", "warn"
                 elif failed: msg, kind = f"Nenhum programa foi atualizado ({len(failed)} não atualizaram).", "err"
                 else: msg, kind = f"{len(done)} {'programa atualizado' if len(done) == 1 else 'programas atualizados'}.", "ok"
-                self.toast(msg + (" Reinicie o PC para terminar." if reboot else ""), kind)
-                if failed:   # o motivo de cada um, em português, em vez de só "veja o Registro"
-                    lines = "\n".join(f"• {it['name'][:50]}: {why}" for it, why in failed[:10]) + (f"\n… e mais {len(failed) - 10}" if len(failed) > 10 else "")
-                    self.ui(lambda: messagebox.showwarning(APP, f"{msg}\n\nO que não atualizou e por quê:\n{lines}", parent=self.root))
+                self.console(msg)
+                self.ui(self._updates_result_card, done, failed, reboot)   # cartão com ícone e versão de cada um
             except Exception as ex:
                 self.console(f"erro ao atualizar programas: {ex}"); self.toast("A atualização parou no meio. Veja o Registro.", "err")
             finally:
@@ -2115,6 +2138,42 @@ class App(MaintenancePages):
                     self._programs_updating = False; self._program_sel = set(); self.check_programs()
                 self.ui(after)
         threading.Thread(target=work, daemon=True).start()
+
+    def _updates_result_card(self, done, failed, reboot=False):
+        """Cartão no meio da tela, no estilo do "Atualizando", com cada programa: ícone, nome e a versão nova (ou o motivo da falha)."""
+        old = getattr(self, "_result_card", None)
+        if old is not None:
+            try: old.destroy()
+            except tk.TclError: pass
+        bg = C["surface"]; ok = bool(done) and not failed
+        card = tk.Frame(self.page.master, bg=bg, highlightthickness=1, highlightbackground=C["ok"] if ok else (C["warn"] if done else C["risk"]))
+        self._result_card = card
+        head = tk.Frame(card, bg=bg); head.pack(fill="x", padx=22, pady=(18, 6))
+        mark = tk.Canvas(head, width=34, height=34, bg=bg, highlightthickness=0); mark.pack(side="left", padx=(0, 14))
+        mark.create_oval(3, 3, 31, 31, fill=C["ok"] if done else C["risk"], outline="")
+        if done: mark.create_line(10, 17, 15, 22, 24, 12, fill="#FFFFFF", width=3, capstyle="round", joinstyle="round")
+        else: mark.create_text(17, 17, text="!", fill="#FFFFFF", font=(self.font, 14, "bold"))
+        n = len(done)
+        title = (f"{n} {'programa atualizado' if n == 1 else 'programas atualizados'}" if done else "Nenhum programa foi atualizado")
+        tt = tk.Frame(head, bg=bg); tt.pack(side="left", fill="x")
+        tk.Label(tt, text=title, bg=bg, fg=C["text"], font=(self.font, 12, "bold")).pack(anchor="w")
+        sub = (f"{len(failed)} não {'atualizou' if len(failed) == 1 else 'atualizaram'}; o motivo está embaixo do nome." if failed else "Tudo certo.")
+        if reboot: sub += " Reinicie o PC para terminar."
+        tk.Label(tt, text=sub, bg=bg, fg=C["dim"], font=(self.font, 9)).pack(anchor="w")
+        rows = [(it, True, it.get("available") or "") for it in done] + [(it, False, why) for it, why in failed]
+        lst = tk.Frame(card, bg=bg); lst.pack(fill="x", padx=22, pady=(6, 4))
+        for it, good, info in rows[:8]:
+            row = tk.Frame(lst, bg=C["raised"]); row.pack(fill="x", pady=2)
+            self._program_icon(row, it, 26).pack(side="left", padx=(10, 10), pady=6)
+            col = tk.Frame(row, bg=C["raised"]); col.pack(side="left", fill="x", expand=True, pady=4)
+            tk.Label(col, text=it.get("name", "")[:48], bg=C["raised"], fg=C["text"], font=(self.font, 10, "bold"), anchor="w").pack(anchor="w")
+            text = (f"Atualizado para a versão {info}" + (f"  (era {it['current']})" if it.get("current") else "")) if good else info
+            tk.Label(col, text=text, bg=C["raised"], fg=C["ok"] if good else C["warn"], font=(self.font, 9), anchor="w",
+                     wraplength=330, justify="left").pack(anchor="w")
+        if len(rows) > 8: tk.Label(lst, text=f"… e mais {len(rows) - 8}. A lista completa está no Registro.", bg=bg, fg=C["faint"], font=(self.font, 9)).pack(anchor="w", pady=(4, 0))
+        foot = tk.Frame(card, bg=bg); foot.pack(fill="x", padx=22, pady=(10, 16))
+        self.btn(foot, "Fechar", "apply" if done else "info", card.destroy, big=True).pack(side="right")
+        card.place(relx=0.5, rely=0.42, anchor="center", width=460); card.lift()
 
     def check_programs(self):
         if getattr(self, "_programs_reading", False): return

@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:   # botão "Run workflow" na aba Actions
 
+# O token automático do GitHub só lê o código: os testes não precisam escrever nada.
+permissions:
+  contents: read
+
 jobs:
   testes:
     runs-on: windows-latest

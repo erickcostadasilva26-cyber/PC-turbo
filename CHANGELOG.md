@@ -1,5 +1,21 @@
 # O que mudou no PC Turbo
 
+## 6.2.4 — dezembro de 2026
+
+**Projeto**
+- Segurança: `.gitignore` bloqueia `.env`, chaves e certificados; o teste automático do GitHub roda com permissão só de leitura.
+
+**Correções**
+- Painel: depois de abrir a tela Início, o botão Verificar não analisava o hardware, e Processador, Placa de vídeo, Memória, Armazenamento e Sistema ficavam em "Clique em Verificar". Agora a análise sempre roda antes da revisão.
+
+## 6.2.3 — dezembro de 2026
+
+**Novidades**
+- Atualizações do Windows: o tamanho de cada uma fica numa pílula com borda laranja, em MB ou GB (1521 MB vira 1.5 GB).
+- Programas: depois de atualizar, aparece um cartão com cada programa, o ícone e a versão para a qual ele foi atualizado. O que não atualizou aparece com o motivo, no lugar da janela de aviso.
+- O cartão "Atualizando…" mostra o tamanho do download de cada programa (ex.: 185.5 MB), perguntado ao site do instalador antes de baixar.
+- O cartão "Atualizando…" mostra há quanto tempo está rodando, para ficar claro que não travou quando um programa grande demora.
+
 ## 6.2.2 — dezembro de 2026
 
 **Visual (polimento geral)**

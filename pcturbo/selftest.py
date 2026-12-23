@@ -84,6 +84,16 @@ def self_test():
             b2 = App.btn(fake, par, "Abrir", "info", None)
         finally: g["PillButton"], g["PulseButton"], g["_bg_of"] = old
         return b1._kind, b2._kind
+    check("programas: acha o endereço do instalador no winget show (pt e en)", lambda: installer_url("Versão: 2\n  URL do instalador: https://x.com/a.exe\n") == "https://x.com/a.exe"
+          and installer_url("  Installer Url: https://y.org/b.msi") == "https://y.org/b.msi" and installer_url("Homepage: https://z.com") == "" and download_size("id inválido!") is None)
+    def _verify_runs_probe():
+        import types
+        calls = []
+        fake = types.SimpleNamespace(busy=False, _probe_running=False, info={}, metrics={"free_gb": 100.0}, diagnosis_ready=False,
+                                     _start_probe=lambda user_requested=False: calls.append(user_requested))
+        App.verify_recommendations(fake)
+        return calls == [True] and fake._verify_after_probe is True
+    check("Verificar: roda a análise do hardware mesmo depois de abrir o Início", _verify_runs_probe)
     check("visual: dois secundários na mesma linha não ficam iguais", lambda: _two_buttons() == ("info", "tertiary"))
     check("visual: um destaque só (botão secundário com borda vermelha)", lambda: C["primary"] == C["ember"] and App.BTN_STYLES["info"][2:] == (C["ember"], C["ember"]))
     # Programas desatualizados (winget)

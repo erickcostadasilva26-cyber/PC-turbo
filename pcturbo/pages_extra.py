@@ -286,7 +286,9 @@ class MaintenancePages:
             CheckBadge(row, var, bg=C["raised"], size=22).pack(side="left", padx=(0, 10))
             title = it["title"] if len(it["title"]) <= 90 else it["title"][:88] + "…"
             tk.Label(row, text=title, bg=C["raised"], fg=C["text"], font=(self.font, 9, "bold"), anchor="w").pack(side="left")
-            tk.Label(row, text=(f"{it['mb']} MB" if it["mb"] else "") + (" · opcional" if it["optional"] else ""), bg=C["raised"], fg=C["faint"], font=(self.font, 9)).pack(side="right")
+            size = (human(it["mb"] * 2**20) if it["mb"] else "") + (" · opcional" if it["optional"] else "")
+            if size:   # tamanho numa pílula com borda laranja, fácil de achar na linha
+                StatusBadge(row, size, bg=C["raised"], fill=C["raised"], fg=C["warn"], outline=C["warn"], height=24).pack(side="right", padx=(0, 10))
 
     def install_wu(self, items):
         if not items or self._flag("wu_install"): return

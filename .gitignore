@@ -19,3 +19,11 @@ gerar_exe_log.txt
 # Arquivos de trabalho locais (prints, testes de tela, versões antigas)
 Claude outputs/
 _antigo/
+
+# Segredos: chaves e senhas nunca vão para o GitHub
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
