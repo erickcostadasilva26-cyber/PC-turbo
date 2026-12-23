@@ -2563,20 +2563,20 @@ class App(MaintenancePages):
         if not installed:
             StatusBadge(top,"Ausente",bg=C["surface"],fill=C["raised"],fg=C["faint"]).pack(side="right")
         elif start == 4:
-            StatusBadge(top,"Desativado",bg=C["surface"],fill="#55201F",fg="#FF8A83").pack(side="right")
+            StatusBadge(top,"Desativado",bg=C["surface"],fill="#164B35",fg=C["ok_hi"]).pack(side="right")
         elif start == 3:
             StatusBadge(top,"Manual",bg=C["surface"],fill="#55201F",fg="#FF8A83").pack(side="right")
         else:
-            StatusBadge(top,("Rodando" if running == "Running" else SERVICE_START.get(start, "—")),bg=C["surface"],fill="#164B35" if running=="Running" else C["raised"],fg=C["ok_hi"] if running=="Running" else C["dim"]).pack(side="right")
+            StatusBadge(top,("Rodando" if running == "Running" else SERVICE_START.get(start, "—")),bg=C["surface"],fill="#55201F" if running=="Running" else C["raised"],fg="#FF8A83" if running=="Running" else C["dim"]).pack(side="right")
         chips = tk.Frame(inner, bg=C["surface"]); chips.pack(fill="x", pady=(6, 0))
         pill_tag(chips, SERVICE_LEVEL_LABEL[level], (C["faint"] if not installed else LEVEL_COLOR[level]), C["surface"], fill=C["raised"], font=(self.font, 9, "bold")).pack(side="left", padx=(0, 5))
         tk.Label(chips, text=name, bg=C["surface"], fg=C["faint"], font=("Consolas", 8)).pack(side="left")
         tk.Label(inner, text=why, bg=C["surface"], fg=C["dim"], font=(self.font, 9), wraplength=250, justify="left", anchor="w").pack(anchor="w", pady=(8, 10))
         brow = tk.Frame(inner, bg=C["surface"]); brow.pack(fill="x")
-        self.btn(brow, "Detalhes", "details", lambda e=entry: self.show_service_details(e)).pack(side="left")
+        self.btn(brow, "Detalhes", "ghost", lambda e=entry: self.show_service_details(e)).pack(side="left")
         if installed:
-            if start == 4: self.btn(brow, "Reativar", "go", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
-            else: self.btn(brow, "Desativar", "disable", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
+            if start == 4: self.btn(brow, "Reativar", "danger_ghost", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
+            else: self.btn(brow, "Desativar", "go", lambda n=name, l=label: self.toggle_service(n, l)).pack(side="right")
 
     def toggle_service(self, name, label):
         if self.busy: return
@@ -2915,18 +2915,18 @@ class App(MaintenancePages):
         nm = nm if len(nm) <= 34 else nm[:32] + "…"   # nomes como MicrosoftEdgeAutoLaunch_<hash> quebravam em 3 linhas
         tk.Label(top, text=nm, bg=C["raised"], fg=C["text"], font=(self.font, 10, "bold"), wraplength=145, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
         if item["disabled"]:
-            StatusBadge(top,"Desativado",bg=C["raised"],fill="#55201F",fg="#FF8A83").pack(side="right")
+            StatusBadge(top,"Desativado",bg=C["raised"],fill="#164B35",fg=C["ok_hi"]).pack(side="right")
         else:
-            StatusBadge(top,"Ativado",bg=C["raised"],fill="#164B35",fg=C["ok_hi"]).pack(side="right")
+            StatusBadge(top,"Ativado",bg=C["raised"],fill="#55201F",fg="#FF8A83").pack(side="right")
         chips = tk.Frame(inner, bg=C["raised"]); chips.pack(fill="x", pady=(6, 0))
         tk.Label(chips, text=("Programa conhecido" if is_safe else "Avalie"), bg=C["surface"], fg=(C["ok"] if is_safe else C["warn"]), font=(self.font, 9, "bold"), padx=7, pady=2).pack(side="left", padx=(0, 5))
         tk.Label(chips, text=("HKCU" if item["location"].startswith("HKCU") else "HKLM" + (" · 32 bits" if "WOW6432Node" in item["location"] else "")), bg=C["surface"], fg=C["faint"], font=(self.font, 9), padx=7, pady=2).pack(side="left")
         cmd = str(item["value"])
         tk.Label(inner, text=(cmd[:60] + "…") if len(cmd) > 60 else cmd, bg=C["raised"], fg=C["dim"], font=("Consolas", 8), wraplength=250, justify="left", anchor="w").pack(anchor="w", pady=(8, 10))
         brow = tk.Frame(inner, bg=C["raised"]); brow.pack(fill="x")
-        self.btn(brow, "Detalhes", "details", lambda it=item: self.show_startup_details(it)).pack(side="left")
-        if item["disabled"]: self.btn(brow, "Ativar", "go", lambda it=item: self._toggle_startup(it)).pack(side="right")
-        else: self.btn(brow, "Desativar", "disable", lambda it=item: self._toggle_startup(it)).pack(side="right")
+        self.btn(brow, "Detalhes", "ghost", lambda it=item: self.show_startup_details(it)).pack(side="left")
+        if item["disabled"]: self.btn(brow, "Ativar", "danger_ghost", lambda it=item: self._toggle_startup(it)).pack(side="right")
+        else: self.btn(brow, "Desativar", "go", lambda it=item: self._toggle_startup(it)).pack(side="right")
 
     def _toggle_startup(self,item):
         if self.busy: return

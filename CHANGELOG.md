@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.3.4 — dezembro de 2026
+
+**Mudanças**
+- Inicialização e Serviços: as cores agora seguem o que é melhor para o PC. "Desativado" e o botão Desativar ficam em verde; "Ativado", "Rodando" e os botões Ativar/Reativar ficam em vermelho; Detalhes fica em cinza.
+
 ## 6.3.3 — dezembro de 2026
 
 **Mudanças**
