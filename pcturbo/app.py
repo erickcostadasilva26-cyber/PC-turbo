@@ -10,7 +10,6 @@ from .widgets import *  # noqa: F401,F403
 from .tools import *  # noqa: F401,F403
 from .maintenance import *  # noqa: F401,F403
 from .report import *  # noqa: F401,F403
-from .tray import TrayIcon
 from .updates import *  # noqa: F401,F403
 from .pages_extra import *  # noqa: F401,F403
 
@@ -161,46 +160,6 @@ class App(MaintenancePages):
             save_settings(onboarding_done=True, first_scan_done=True, simple_mode=False)
 
     def _on_close(self):
-        """Fechar a janela deixa o PC Turbo perto do relógio; "Sair" no menu do ícone fecha de verdade."""
-        if IS_WIN and SETTINGS.get("close_to_tray", True) and self._to_tray(): return
-        self._quit()
-
-    def _to_tray(self):
-        tray = getattr(self, "tray", None)
-        if tray is None:
-            ico = next((p for p in (resource_path("pc_turbo.ico"), resource_path(os.path.join("assets", "pc_turbo.ico"))) if os.path.isfile(p)), None)
-            self.tray = tray = TrayIcon(APP, ico, self._from_tray,
-                                        [("Abrir o PC Turbo", self._from_tray), ("Liberar memória", self._tray_ram),
-                                         ("Limpar temporários", self._tray_clean), None, ("Sair", self._quit)], self.ui)
-        def failed():   # o ícone não abriu: a janela volta, para o app não sumir sem jeito de abrir
-            write_log(f"ícone perto do relógio não abriu: {tray.error}"); self._from_tray()
-        try: tray.start(on_fail=failed)
-        except Exception as ex:
-            write_log(f"ícone perto do relógio falhou: {ex}"); return False
-        try: save_settings(geometry=self.root.geometry())
-        except Exception: pass
-        self.root.withdraw()
-        if not SETTINGS.get("tray_hint_seen"):
-            tray.balloon(APP, "Continuo aqui perto do relógio. Clique no ícone para abrir; botão direito para Sair.")
-            save_settings(tray_hint_seen=True)
-        return True
-
-    def _from_tray(self):
-        self.root.deiconify(); self.root.lift(); self.root.focus_force()
-
-    def _tray_clean(self):
-        def work():
-            items, freed = clean_temp_count(self.console)
-            self.tray.balloon("Limpeza feita", f"{items} itens removidos, {human(freed)} liberados.")
-        threading.Thread(target=work, daemon=True).start()
-
-    def _tray_ram(self):
-        def work():
-            r = release_ram_memory()
-            self.tray.balloon("Memória", f"A RAM livre subiu {int(r.get('freed_mb') or 0)} MB." if r.get("trimmed") else "O Windows não deixou liberar agora.")
-        threading.Thread(target=work, daemon=True).start()
-
-    def _quit(self):
         if getattr(self, "busy", False) and not messagebox.askyesno(
                 APP, "Há uma operação em andamento. Fechar agora pode deixá-la incompleta "
                      "(o histórico em Restauração permite desfazer o que já foi feito).\n\nSair mesmo assim?", parent=self.root):
@@ -209,8 +168,6 @@ class App(MaintenancePages):
             if hasattr(self,"monitor"): self.monitor.stop()
             save_settings(geometry=self.root.geometry(), last_page="painel")
         except Exception: pass
-        tray = getattr(self, "tray", None)
-        if tray: tray.stop()
         self.root.destroy()
 
     # -- monitor ao vivo -------------------------------------------------

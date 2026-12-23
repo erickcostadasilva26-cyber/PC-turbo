@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.3.3 — dezembro de 2026
+
+**Mudanças**
+- Fechar a janela volta a fechar o PC Turbo de verdade: saiu o ícone que ficava perto do relógio.
+
 ## 6.3.2 — dezembro de 2026
 
 **Correções**
