@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.3.2 — dezembro de 2026
+
+**Correções**
+- Ao mudar a instalação de pasta (e ao desinstalar), não aparece mais uma janela preta do cmd fazendo "ping": a espera para apagar a pasta antiga roda escondida.
+
 ## 6.3.1 — dezembro de 2026
 
 **Segurança**

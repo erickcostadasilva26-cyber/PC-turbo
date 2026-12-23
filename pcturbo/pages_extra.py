@@ -1009,6 +1009,7 @@ class MaintenancePages:
             # 6.3.1: a cópia em AppData passa para Arquivos de Programas; abre a de lá e fecha esta
             if SETTINGS.get("auto_clean"): auto_clean_set(os.path.join(INSTALL_DIR, EXE_NAME), True)
             relaunch(os.path.join(INSTALL_DIR, EXE_NAME)); self.root.after(300, self.root.destroy); return
+        remove_old_install_leftover(self.console)
         self._show_whats_new()
         self._auto_clean_on_open()
         def states():   # lê o que já está aplicado e redesenha a tela aberta (cartões e contagens dos perfis)

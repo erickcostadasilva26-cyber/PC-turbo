@@ -172,6 +172,22 @@ def running_installed():
     exe = running_exe()
     return bool(exe) and os.path.normcase(exe) == os.path.normcase(os.path.join(INSTALL_DIR, EXE_NAME))
 
+def run_hidden_later(command, seconds):
+    """Roda um comando do cmd alguns segundos depois, sem janela, mesmo com o PC Turbo já fechado (para apagar a pasta dele).
+    Só CREATE_NO_WINDOW: com DETACHED_PROCESS junto, o ping da espera abria uma janela preta própria.
+    Roda a partir da pasta do Windows: se o cmd ficasse dentro da pasta a apagar, o rmdir não conseguia apagá-la."""
+    if IS_WIN and command:
+        # Linha de comando em texto: em lista, o Python escapava as aspas do caminho (\") e o cmd entendia errado.
+        subprocess.Popen(f'cmd /d /c "ping 127.0.0.1 -n {int(seconds) + 1} >nul & {command}"', creationflags=CREATE_NO_WINDOW, close_fds=True,
+                         cwd=os.getenv("SystemRoot") or tempfile.gettempdir())
+
+def remove_old_install_leftover(log):
+    """Pasta antiga de AppData que ficou para trás depois da mudança (até a 6.3.1 o rmdir rodava de dentro dela e falhava)."""
+    exe = running_exe()
+    if not exe or running_old_install() or not os.path.isfile(os.path.join(OLD_INSTALL_DIR, EXE_NAME)): return False
+    run_hidden_later(f'rmdir /s /q "{OLD_INSTALL_DIR}"', 3); log(f"apagando a pasta antiga {OLD_INSTALL_DIR}")
+    return True
+
 def running_old_install():
     exe = running_exe()
     return bool(exe) and os.path.normcase(os.path.dirname(exe)) == os.path.normcase(OLD_INSTALL_DIR)
@@ -184,7 +200,7 @@ def migrate_install(log):
     if not ok: log(f"mudança de pasta falhou: {msg}"); return False
     for k in OLD_UNINSTALL_KEYS: run(["reg", "delete", k, "/f"], timeout=30)
     if IS_WIN:
-        subprocess.Popen(["cmd", "/c", f'ping 127.0.0.1 -n 6 >nul & rmdir /s /q "{OLD_INSTALL_DIR}"'], creationflags=CREATE_NO_WINDOW | 0x00000008, close_fds=True)
+        run_hidden_later(f'rmdir /s /q "{OLD_INSTALL_DIR}"', 5)
     log(f"instalação movida para {INSTALL_DIR}")
     return True
 
@@ -232,8 +248,7 @@ def uninstall_app(remove_data, log):
     run(["reg", "delete", UNINSTALL_KEY, "/f"], timeout=30)
     targets = [INSTALL_DIR, OLD_INSTALL_DIR] + ([DATA_DIR, SECURE_DIR] if remove_data else [])
     # O .exe em uso não pode ser apagado por ele mesmo: um cmd espera ele fechar e apaga a pasta.
-    script = "ping 127.0.0.1 -n 4 >nul & " + " & ".join(f'rmdir /s /q "{t}"' for t in targets if t and os.path.isabs(t))
-    if IS_WIN: subprocess.Popen(["cmd", "/c", script], creationflags=CREATE_NO_WINDOW | 0x00000008, close_fds=True)   # DETACHED_PROCESS
+    run_hidden_later(" & ".join(f'rmdir /s /q "{t}"' for t in targets if t and os.path.isabs(t)), 3)
     log(f"desinstalação agendada: {', '.join(targets)}")
     return True
 
