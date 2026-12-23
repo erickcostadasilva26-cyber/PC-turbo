@@ -488,7 +488,7 @@ class MaintenancePages:
                 tk.Label(foot, text=f"{done} de {len(ts)} ajustes já aplicados", bg=C["surface"], fg=C["ok"] if done == len(ts) else C["faint"],
                          font=(self.font, 9, "bold" if done == len(ts) else "normal")).pack(side="left")
                 full = done == len(ts)
-                self.btn(foot, "Aplicado" if full else "Aplicar perfil", "apply", lambda: self.apply_ready_profile(key), disabled=full).pack(side="right")
+                self.btn(foot, "Aplicado" if full else "Aplicar perfil", "go", lambda: self.apply_ready_profile(key), disabled=full).pack(side="right")
             grid.add(build)
         grid.pack(fill="x", padx=28, pady=(8, 4))
 
@@ -1007,6 +1007,9 @@ class MaintenancePages:
         """Ao abrir: apaga o .exe antigo de uma atualização, oferece instalar (uma vez) e procura versão nova sem atrapalhar."""
         self._show_whats_new()
         self._auto_clean_on_open()
+        def states():   # lê o que já está aplicado e redesenha a tela aberta (cartões e contagens dos perfis)
+            self._refresh_state(); self.ui(lambda: self._rerender(getattr(self, "current_page", "painel")))
+        threading.Thread(target=states, daemon=True).start()
         self._check_health_alerts()
         cleanup_old_exe()
         if running_exe() and not running_installed() and not is_installed() and not SETTINGS.get("install_declined"): self.install_self()

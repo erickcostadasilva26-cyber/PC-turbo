@@ -119,6 +119,13 @@ def self_test():
           parse_power_values("    Alias GUID: CPMINCORES\n      Configura\ufffd\ufffdo M\ufffdnima Poss\ufffdvel: 0x00000000\n      Configura\ufffd\ufffdo M\ufffdxima Poss\ufffdvel: 0x00000064\n"
                              "    \ufffdndice de Configura\ufffd\ufffdes de Correntes Alternadas Atuais: 0x00000064\n    \ufffdndice de Configura\ufffd\ufffdes de Correntes Cont\ufffdnuas Atuais: 0x00000032") == (100, 50)
           and parse_power_values("    Current AC Power Setting Index: 0x00000005\n    Current DC Power Setting Index: 0x00000003") == (5, 3))
+    def _rev():
+        j = Journal.__new__(Journal); j.entries = [{"kind": "reg", "key": "A|x", "old": 1, "task": "t1"}, {"kind": "reg", "key": "A|x", "old": 9, "task": "t1"},
+                                                  {"kind": "reg", "key": "B|y", "old": 2, "action_label": "Outro"}, {"kind": "reg", "key": "C|z", "old": 3, "action_label": "Meu ajuste"},
+                                                  {"kind": "reg", "key": "D|w", "old": 4, "restored_at": "x", "task": "t1"}]
+        got = j.task_entries("t1", "Meu ajuste", {"B|y"})
+        return [e["old"] for e in got] == [1, 2, 3]   # a mais antiga de cada chave, sem as já restauradas
+    check("reverter: acha só as alterações do ajuste e guarda o valor de antes", _rev)
     check("busca: lupa 3D da barra lateral existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "icons3d", "buscar_26.png"))))
     check("velocímetro: imagem do disco existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "velocimetro_disco.png"))))
     check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))

@@ -1,5 +1,14 @@
 # O que mudou no PC Turbo
 
+## 6.3.0 — dezembro de 2026
+
+**Novidades**
+- Botão "Reverter" nos ajustes aplicados: volta só aquele ajuste ao que era antes do PC Turbo, usando o histórico de desfazer. Aparece quando o histórico tem o valor de antes.
+- Cores dos botões dos ajustes: Aplicar e Aplicar perfil em verde (fazer), Reverter com borda vermelha (desfazer), Detalhes em cinza (só ler).
+
+**Correções**
+- Ajuste já feito mostra a etiqueta verde "Aplicado" e some o botão Aplicar: o PC Turbo lê o estado de todos os ajustes ao abrir (antes só lia depois de Verificar), e o cartão se atualiza na hora.
+
 ## 6.2.9 — dezembro de 2026
 
 **Correções**

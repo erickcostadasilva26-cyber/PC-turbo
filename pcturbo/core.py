@@ -31,7 +31,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.2.9"
+VERSION = "6.3.0"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -604,6 +604,31 @@ class Journal:
         action['status']='restored' if failed==0 else 'partially_restored'; action['restored_at']=datetime.now().isoformat(timespec='seconds'); self.save()
         if failed: return False,f'{restored} alterações restauradas; {failed} falharam.'
         return True,f'{restored} alterações desta execução foram restauradas.'
+
+    def task_entries(self,task_id,title="",reg_keys=(),hints=()):
+        """Alterações ainda ativas que um ajuste fez: as marcadas com o id dele (desde a 6.2.9), as do registro que ele declara
+        e as de execuções só dele (mesmo nome). Fica só a mais antiga de cada chave: ela guarda o valor de antes do PC Turbo."""
+        found={}
+        for e in self.entries:
+            if e.get('restored_at'): continue
+            key=str(e.get('key',''))
+            if e.get('task')==task_id or (e.get('kind')=='reg' and key in reg_keys) or (title and e.get('action_label')==title) or any(h in key for h in hints):
+                found.setdefault((e.get('kind'),e.get('key')),e)
+        return list(found.values())
+
+    def undo_entries(self,entries,log):
+        """Desfaz só estas alterações (do fim para o começo). Marca como restauradas todas as entradas ativas da mesma chave."""
+        restored=failed=0
+        for e in reversed(entries):
+            try: ok=self._restore_entry(e,log)
+            except Exception as ex: ok=False; log(f"falhou      {e.get('key')}: {ex}")
+            if not ok: failed+=1; continue
+            now=datetime.now().isoformat(timespec='seconds')
+            for x in self.entries:
+                if x.get('kind')==e.get('kind') and x.get('key')==e.get('key') and not x.get('restored_at'): x['restored_at']=now
+            restored+=1
+        self.save()
+        return restored,failed
 
     def undo_all(self,log):
         actions=[a for a in self.actions if a.get('status') not in ('restored',)]

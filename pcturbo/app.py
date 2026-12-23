@@ -61,6 +61,7 @@ class App(MaintenancePages):
         self.by_id = {t.id: t for t in self.tasks}
         self.status_labels = {}
         self.task_buttons = {}
+        self.task_tags = {}   # etiqueta do rodapé dos cartões compactos: vira "Aplicado" quando o ajuste é lido como feito
         self.busy = False
         self.info = {}
         self.has_cs2 = None
@@ -1269,6 +1270,44 @@ class App(MaintenancePages):
             else:
                 btn.itemconfig(btn.label, text="Aplicar")
                 btn.set_enabled(True)
+        foot, tag = self.task_tags.get(tid, (None, None))
+        if state is True and tag is not None and tag.winfo_exists() and not tag._applied:
+            # cartão compacto: etiqueta verde "Aplicado" e sem o botão Aplicar
+            tag.destroy(); new = pill_tag(foot, "Aplicado", C["ok_hi"], C["surface"], fill="#123B2B", font=(self.font, 9, "bold"), mark="check")
+            new.pack(side="left"); new._applied = True; self.task_tags[tid] = (foot, new)
+            if btn and btn.winfo_exists(): btn.pack_forget()
+            if t.reversible and not getattr(t, "_context_disabled", False) and self._revert_entries(t):
+                self.btn(foot, "Reverter", "danger_ghost", lambda t=t: self.revert_task(t)).pack(side="right", padx=(0, 6))
+
+    # Pedaços da chave no histórico que só estes ajustes (sem lista de registro) gravam: acha o que foi feito em "Acelerar meu PC" antes da 6.2.9.
+    TASK_KEY_HINTS = {"unpark": ("0cc5b647",), "turboboost": ("be337238",), "power": ("scheme",), "gpumax": ("PerfLevelSrc", "PowerMizer"),
+                      "privacy": ("AllowTelemetry", "diagtrack", "dmwappushservice", "diagnosticshub", "retaildemo", "mapsbroker"),
+                      "xbox": ("xblauthmanager", "xblgamesave", "xboxgipsvc", "xboxnetapisvc"), "printer": ("spooler",)}
+
+    def _revert_entries(self, t):
+        return JOURNAL.task_entries(t.id, t.title, {f"{p}|{n}" for p, n, _, _ in t.ops}, self.TASK_KEY_HINTS.get(t.id, ()))
+
+    def revert_task(self, t):
+        """Volta um ajuste ao que era antes do PC Turbo, usando o histórico de desfazer (só as alterações dele)."""
+        if self.busy: return
+        entries = self._revert_entries(t)
+        if not entries:
+            messagebox.showinfo(APP, f"Não achei no histórico do PC Turbo o valor de antes de \"{t.title}\".\n\n"
+                                     "Ele pode ter sido feito por outro programa, direto no Windows ou antes de o PC Turbo guardar histórico. Nada foi mudado.", parent=self.root); return
+        if not messagebox.askyesno(APP, f"Reverter \"{t.title}\"?\n\nVolta {len(entries)} configuraç{'ão' if len(entries) == 1 else 'ões'} ao que eram antes do PC Turbo."
+                                        + ("\nPode ser preciso reiniciar o PC." if t.reboot else ""), parent=self.root): return
+        if t.admin and not is_admin() and not SIM: self.elevate(); return
+        self.busy = True
+        def work():
+            try:
+                restored, failed = JOURNAL.undo_entries(entries, self.console)
+                try: t.state = t.check() if t.check else None
+                except Exception: t.state = None
+                if failed: self.toast(f"{t.title}: {restored} revertidas, {failed} falharam. Veja o Registro.", "warn", icon=task_icon(t))
+                else: self.toast(f"{t.title} revertido.", "ok", icon=task_icon(t))
+            finally:
+                self.busy = False; self.ui(lambda: self._rerender(getattr(self, "current_page", "painel")))
+        threading.Thread(target=work, daemon=True).start()
 
     def show(self, key):
         # A página é refeita com a pintura congelada (freeze_page): a tela troca de uma vez, sem piscar.
@@ -1429,10 +1468,13 @@ class App(MaintenancePages):
         foot = tk.Frame(inner, bg=C["surface"]); foot.pack(fill="x", side="bottom")
         tag_text = "Aplicado" if applied else ("Reversível" if task.reversible else task.level)
         tag_fg = C["ok_hi"] if applied or task.reversible else C["warn"]; tag_bg = "#123B2B" if applied or task.reversible else "#4A3B16"
-        pill_tag(foot, tag_text, tag_fg, C["surface"], fill=tag_bg, font=(self.font, 9, "bold")).pack(side="left")
-        self.btn(foot, "Detalhes", "details", lambda t=task: self.show_details(t)).pack(side="right")
-        apply_btn = self.btn(foot, "✓ Aplicado" if applied else "Aplicar", "apply", (lambda: None) if (disabled or applied) else (lambda t=task: self.run_tasks([t])), disabled=(disabled or applied))
+        tag = pill_tag(foot, tag_text, tag_fg, C["surface"], fill=tag_bg, font=(self.font, 9, "bold"), mark="check" if applied else None); tag.pack(side="left")
+        tag._applied = applied; self.task_tags[task.id] = (foot, tag)
+        self.btn(foot, "Detalhes", "ghost", lambda t=task: self.show_details(t)).pack(side="right")
+        # verde = fazer (Aplicar); borda vermelha = desfazer (Reverter); cinza = só ler (Detalhes)
+        apply_btn = self.btn(foot, "✓ Aplicado" if applied else "Aplicar", "go", (lambda: None) if (disabled or applied) else (lambda t=task: self.run_tasks([t])), disabled=(disabled or applied))
         if not applied: apply_btn.pack(side="right", padx=(0, 6))   # aplicado: a etiqueta já diz, sem botão apagado repetindo
+        elif task.reversible and not disabled and self._revert_entries(task): self.btn(foot, "Reverter", "danger_ghost", lambda t=task: self.revert_task(t)).pack(side="right", padx=(0, 6))
         state_lbl = StatusBadge(inner, "", bg=C["surface"], fill=C["surface"], fg=C["dim"], outline=C["surface"], height=1)
         self.status_labels[task.id] = state_lbl; task._context_disabled = disabled; self.task_buttons[task.id] = apply_btn
 
@@ -2062,16 +2104,17 @@ class App(MaintenancePages):
         tk.Label(inner, text=task.summary, bg=C["surface"], fg=(C["faint"] if disabled else C["dim"]), font=(self.font, 9), wraplength=250, justify="left", anchor="w").pack(anchor="w", pady=(8, 0))
         tk.Label(inner, text=task.gain_label(), bg=C["surface"], fg=(C["faint"] if disabled else C["ok"]), font=(self.font, 9, "bold")).pack(anchor="w", pady=(6, 10))
         brow = tk.Frame(inner, bg=C["surface"]); brow.pack(fill="x")
-        self.btn(brow, "Detalhes", "details", lambda t=task: self.show_details(t)).pack(side="left")
+        self.btn(brow, "Detalhes", "ghost", lambda t=task: self.show_details(t)).pack(side="left")
         applied_now = task.state is True
         apply_btn = self.btn(
             brow,
             "✓ Aplicado" if applied_now else "Aplicar",
-            "apply",
+            "go",
             (lambda: None) if (disabled or applied_now) else (lambda t=task: self.run_tasks([t])),
             disabled=(disabled or applied_now),
         )
         if not applied_now: apply_btn.pack(side="right")   # aplicado: o selo no topo já diz
+        elif task.reversible and not disabled and self._revert_entries(task): self.btn(brow, "Reverter", "danger_ghost", lambda t=task: self.revert_task(t)).pack(side="right")
         task._context_disabled = disabled
         self.task_buttons[task.id] = apply_btn
         self._paint_task_state(task.id)
@@ -3275,7 +3318,10 @@ class App(MaintenancePages):
                 if not prechecked and t.check and t.check() is True: continue
             except Exception: pass
             usable.append(t)
-        if not usable: messagebox.showinfo(APP,'Todos os ajustes selecionados já estão aplicados.',parent=self.root); return
+        if not usable:
+            for t in tasks: t.state = True
+            self._rerender(getattr(self, "current_page", "painel"))   # a tela estava atrasada: mostra "Aplicado" e "Reverter" já
+            messagebox.showinfo(APP,'Todos os ajustes selecionados já estão aplicados.',parent=self.root); return
         blocked=[t for t in usable if t.admin and not is_admin()]
         if blocked:
             names='\n'.join('• '+t.title for t in blocked)
@@ -3311,8 +3357,11 @@ class App(MaintenancePages):
                     JOURNAL.end_action(action_id,'failed','Ponto de restauração não criado; nenhuma alteração aplicada.'); self.toast('A operação foi cancelada porque o ponto de restauração não pôde ser criado.','warn'); return
             for i,t in enumerate(tasks):
                 self.set_status(f'Aplicando: {t.title}',20+65*i/max(1,len(tasks))); self.console(f'── {t.title}')
+                n0=len(JOURNAL.entries)
                 try: ok,msg=t.apply(self.console)
                 except Exception as e: ok,msg=False,f'Erro: {e}'
+                for e in JOURNAL.entries[n0:]: e['task']=t.id   # deixa "Reverter" desfazer só este ajuste depois
+                if len(JOURNAL.entries)>n0: JOURNAL.save()
                 verified=None
                 if ok and t.check:
                     try:
