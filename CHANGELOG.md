@@ -1,6 +1,6 @@
 # O que mudou no PC Turbo
 
-## 6.2.6 — dezembro de 2026
+## 6.2.8 — dezembro de 2026
 
 **Novidades**
 - Início: velocímetro novo, minimalista, num disco em relevo e maior; o arco vermelho sobe até a nota ao abrir.
