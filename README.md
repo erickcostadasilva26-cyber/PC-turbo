@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/imagens/logo.png" alt="PC Turbo logo" width="120"></p>
+
 # PC Turbo
 
 [![Tests](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml/badge.svg)](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml)
