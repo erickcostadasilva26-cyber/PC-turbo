@@ -467,18 +467,21 @@ class MaintenancePages:
     # ---------------------------------------------------------------- Sistema: erros no disco (chkdsk)
     def check_disk_errors(self):
         if self._flag("chkdsk"): return
+        roots = [d for d in self._chkdsk_drives() if d in self._chkdsk_sel]
+        if not roots: return
         if not is_admin() and not SIM: self.elevate(); return
-        self.chkdsk_result = []
+        # Só o resultado dos discos escolhidos é refeito; o dos outros continua na tela.
+        self.chkdsk_result = [r for r in getattr(self, "chkdsk_result", None) or [] if r["drive"] + "\\" not in roots]
         def work():
-            for root in fixed_drives() or ["C:\\"]:
+            for root in roots:
                 r = scan_disk_errors(root, self.console)
                 self.ui(lambda r=r: (self.chkdsk_result.append(r), self._rerender("sistema")))   # cada disco aparece assim que termina
         def done(_r, e):
-            res = self.chkdsk_result
+            res = [r for r in self.chkdsk_result if r["drive"] + "\\" in roots]
             if e: self.toast("A verificação do disco não terminou. Veja o Registro.", "err")
             elif any(r["fixable"] for r in res): self.toast("O Windows achou problemas no disco. Veja em Sistema.", "warn")
             elif any(r["kind"] != "ok" for r in res): self.toast("Algum disco não pôde ser verificado. Veja em Sistema.", "warn")
-            else: self.toast("Nenhum erro pendente nos discos.", "ok")
+            else: self.toast("Nenhum erro pendente no que foi verificado.", "ok")
         self._run_bg("chkdsk", "sistema", work, done)
 
     def fix_disk_errors(self, r):
@@ -493,13 +496,39 @@ class MaintenancePages:
             else: self.toast(f"O Windows não aceitou marcar o disco {d}. Veja o Registro.", "err")
         self._run_bg("chkdsk_fix", "sistema", lambda: schedule_disk_fix(d, self.console), done)
 
+    def _chkdsk_drives(self):
+        """Discos que dá para escolher. Na primeira vez só o do Windows vem marcado: HD grande demora."""
+        drives = fixed_drives() or ["C:\\"]
+        if not hasattr(self, "_chkdsk_sel"):
+            system = os.environ.get("SystemDrive", "C:").upper() + "\\"
+            self._chkdsk_sel = {system if system in drives else drives[0]}
+        return drives
+
+    def _chkdsk_picker(self, box, actions, on_change):
+        """Uma caixa de marcar por disco, acima do botão Procurar."""
+        line = tk.Frame(box, bg=C["surface"]); line.pack(anchor="w", padx=(46, 0), pady=(12, 0), before=actions)
+        tk.Label(line, text="Discos para verificar", bg=C["surface"], fg=C["text"], font=(self.font, 9, "bold")).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 4))
+        for i, root in enumerate(self._chkdsk_drives()):
+            cell = tk.Frame(line, bg=C["surface"]); cell.grid(row=1 + i // 4, column=i % 4, sticky="w", padx=(0, 24), pady=3)
+            var = tk.BooleanVar(value=root in self._chkdsk_sel)
+            def toggle(*_, root=root, var=var):
+                (self._chkdsk_sel.add if var.get() else self._chkdsk_sel.discard)(root); on_change()
+            var.trace_add("write", toggle)
+            CheckBadge(cell, var, bg=C["surface"], size=26).pack(side="left", padx=(0, 8))
+            try: size = f"  {human(shutil.disk_usage(root).total)}"
+            except OSError: size = ""   # disco bloqueado pelo BitLocker
+            name = tk.Label(cell, text=f"Disco {root[:2]}{size}", bg=C["surface"], fg=C["text"], font=(self.font, 10), cursor="hand2")
+            name.pack(side="left"); name.bind("<Button-1>", lambda _e, var=var: var.set(not var.get()))
+
     def _build_chkdsk_section(self, parent):
         box, actions = self._section(parent, "disco", "#402A16", C["warn"], "Erros no disco (chkdsk)",
                                      "Procura erros no sistema de arquivos, que causam arquivo corrompido, travamento e pasta que não abre. "
                                      "Dá para usar o PC enquanto isso. Erro simples o Windows já conserta na hora; o resto você escolhe consertar ao reiniciar.")
         busy = self._flag("chkdsk"); res = getattr(self, "chkdsk_result", None)
-        self.btn(actions, "Procurando…" if busy else ("Procurar de novo" if res else "Procurar erros"), "info", self.check_disk_errors, big=True,
-                 disabled=busy or self._flag("chkdsk_fix")).pack(side="left")
+        go = self.btn(actions, "Procurando…" if busy else ("Procurar de novo" if res else "Procurar erros"), "info", self.check_disk_errors, big=True)
+        go.pack(side="left")
+        def refresh(): go.set_enabled(bool(self._chkdsk_sel) and not busy and not self._flag("chkdsk_fix"))
+        self._chkdsk_picker(box, actions, refresh); refresh()
         for r in res or ():
             if r["scheduled"]:
                 self._row(box, f"Disco {r['drive']}", [("O conserto começa quando você reiniciar o PC (Reiniciar, não Desligar).", C["dim"])], "Marcado para o reinício", "warn"); continue

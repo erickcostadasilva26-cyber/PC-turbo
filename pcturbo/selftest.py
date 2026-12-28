@@ -486,6 +486,23 @@ def self_test():
         finally: _dg.run, _dg.ps = orig
         return calls == [["chkdsk", "D:", "/scan"], {"LETRA": "D"}, ["fsutil", "dirty", "set", "D:"]] and r["kind"] == "ok" and ok
     check("chkdsk: procurar só usa /scan e consertar só marca o reinício", _chkdsk_commands)
+    def _chkdsk_pick():
+        import types
+        scanned = []
+        old = {n: globals()[n] for n in ("fixed_drives", "scan_disk_errors", "is_admin")}
+        _setg("fixed_drives", lambda: ["C:\\", "D:\\", "E:\\"]); _setg("is_admin", lambda: True)
+        _setg("scan_disk_errors", lambda root, log: (scanned.append(root), {"drive": root[:2], "kind": "ok", "fixable": False})[1])
+        try:
+            a = types.SimpleNamespace(_flag=lambda _n: False, ui=lambda fn: fn(), _rerender=lambda _p: None, console=None, toast=lambda *_: None,
+                                      _run_bg=lambda _f, _p, work, done: done(work(), None), chkdsk_result=[{"drive": "C:"}, {"drive": "D:"}])
+            a._chkdsk_drives = lambda: App._chkdsk_drives(a)
+            a._chkdsk_drives(); first = set(a._chkdsk_sel)
+            a._chkdsk_sel = {"D:\\"}; App.check_disk_errors(a)
+            a._chkdsk_sel = set(); App.check_disk_errors(a)
+            return first == {"C:\\"} and scanned == ["D:\\"] and [r["drive"] for r in a.chkdsk_result] == ["C:", "D:"]
+        finally:
+            for n, v in old.items(): _setg(n, v)
+    check("chkdsk: verifica só o disco marcado e guarda o resultado dos outros", _chkdsk_pick)
     check("busca: chkdsk leva aos erros no disco", lambda: _first("chkdsk") == "Erros no disco (chkdsk)")
     def _one_click_contract():
         ts = build_tasks()

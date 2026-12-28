@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.4.1 — dezembro de 2026
+
+**Mudanças**
+- Erros no disco (chkdsk): agora dá para escolher quais discos verificar. O disco do Windows já vem marcado.
+
 ## 6.4.0 — dezembro de 2026
 
 **Novidades**
