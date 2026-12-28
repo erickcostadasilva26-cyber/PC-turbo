@@ -17,7 +17,7 @@ Para quem vai mexer no código. O que mudou em cada versão está no `CHANGELOG.
 | `core.py` | Constantes (nome, versão, pastas), `run`/`ps` para comandos do Windows, registro, histórico reversível (`Journal`), favoritos, preferências (`SETTINGS`), instância única |
 | `system.py` | Personalização (`CUSTOM`), jogos, serviços, energia, limpeza (`purge_dir`), CS2 |
 | `tasks.py` | Grupos do menu (`GROUPS`), o catálogo de ajustes (`build_tasks`, classe `Task`), o botão Acelerar, a nota de velocidade |
-| `diagnostics.py` | Saúde dos discos, programas desatualizados (winget) e Reparar o Windows (DISM/SFC) |
+| `diagnostics.py` | Saúde dos discos, programas desatualizados (winget) e Reparar o Windows (DISM/SFC) e erros no disco (chkdsk) |
 | `inventory.py` | Inicialização (StartupApproved), drivers e a busca (Ctrl+K) |
 | `theme.py` | Paleta `C`, tema escuro (sem claro) e alto contraste, tamanho do texto, cor de destaque |
 | `widgets.py` | Componentes: `Card`, `PillButton`, `CheckBadge`, `draw_line_icon`, `NavItem`, `Scrollable` |

@@ -2176,7 +2176,7 @@ class App(MaintenancePages):
         self.header(title, subtitle)
         if group == "limpeza": self._build_cleanup_section(self.page.body)
         if group == "sistema":
-            self._build_disk_section(self.page.body); self._build_battery_section(self.page.body)
+            self._build_disk_section(self.page.body); self._build_chkdsk_section(self.page.body); self._build_battery_section(self.page.body)
         if group == "limpeza": self._build_space_section(self.page.body); self._build_duplicates_section(self.page.body); self._build_auto_clean_section(self.page.body)
         if group == "rede": self._build_net_test_section(self.page.body); self._build_net_repair_section(self.page.body)
         tasks = [t for t in self.tasks if t.group == group]

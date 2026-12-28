@@ -169,6 +169,7 @@ def build_search_items(tasks, services):
             ("diagnostico", "Impressão travada", "Diagnóstico", "impressora", "impressora fila travada imprimir spooler documento preso"),
             ("sistema", "Saúde da bateria", "Sistema", "bateria", "bateria notebook carga autonomia ciclos desgaste capacidade"),
             ("sistema", "Velocidade do disco", "Sistema", "disco", "velocidade disco leitura gravacao ssd hd benchmark rapido lento mb/s"),
+            ("sistema", "Erros no disco (chkdsk)", "Sistema", "disco", "chkdsk check disk erro disco corrompido arquivo pasta nao abre consertar hd ssd"),
             ("rede", "Testar a conexão", "Rede", "wifi", "velocidade internet ping perda pacotes lag teste speedtest dns"),
             ("rede", "Reparar a rede", "Rede", "rede", "internet parou sem internet winsock tcp ip dns resetar consertar"),
             ("desempenho", "Perfis prontos", "Otimizações", "desempenho", "perfil jogos trabalho pc fraco lento conjunto"),

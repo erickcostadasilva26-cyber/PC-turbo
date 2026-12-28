@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.4.0 — dezembro de 2026
+
+**Novidades**
+- Sistema: "Erros no disco (chkdsk)" procura erros no sistema de arquivos de cada disco com o PC em uso. Erro simples o Windows conserta na hora; quando precisa do disco livre, o botão "Consertar ao reiniciar" marca o conserto para o próximo reinício. Também aparece na busca (Ctrl+K).
+
 ## 6.3.4 — dezembro de 2026
 
 **Mudanças**

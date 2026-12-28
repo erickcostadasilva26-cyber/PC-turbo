@@ -464,6 +464,49 @@ class MaintenancePages:
         self._row(box, f"Disco {r['drive'][:2]}", [(f"Leitura {r['read']} MB/s, gravação {r['write']} MB/s ({r['size_mb']} MB testados)", None),
                                                     (f"Leitura {speed_class(r['read'])}.", C["dim"])], "Medido", "ok")
 
+    # ---------------------------------------------------------------- Sistema: erros no disco (chkdsk)
+    def check_disk_errors(self):
+        if self._flag("chkdsk"): return
+        if not is_admin() and not SIM: self.elevate(); return
+        self.chkdsk_result = []
+        def work():
+            for root in fixed_drives() or ["C:\\"]:
+                r = scan_disk_errors(root, self.console)
+                self.ui(lambda r=r: (self.chkdsk_result.append(r), self._rerender("sistema")))   # cada disco aparece assim que termina
+        def done(_r, e):
+            res = self.chkdsk_result
+            if e: self.toast("A verificação do disco não terminou. Veja o Registro.", "err")
+            elif any(r["fixable"] for r in res): self.toast("O Windows achou problemas no disco. Veja em Sistema.", "warn")
+            elif any(r["kind"] != "ok" for r in res): self.toast("Algum disco não pôde ser verificado. Veja em Sistema.", "warn")
+            else: self.toast("Nenhum erro pendente nos discos.", "ok")
+        self._run_bg("chkdsk", "sistema", work, done)
+
+    def fix_disk_errors(self, r):
+        d = r["drive"]
+        if not messagebox.askyesno(APP, f"Consertar o disco {d} ao reiniciar?\n\nNo próximo reinício, o Windows verifica e conserta o disco antes de abrir. "
+                                   "Leva de alguns minutos a algumas horas em HD grande, e o PC não pode ser desligado no meio.\n\n"
+                                   "Se o disco tem arquivos importantes, faça uma cópia deles antes. Depois de marcar, não dá para cancelar pelo PC Turbo.",
+                                   icon="warning", parent=self.root): return
+        def done(ok, _e):
+            r["scheduled"] = bool(ok)
+            if ok: self.toast(f"Disco {d} marcado. Use Reiniciar no menu Iniciar (não Desligar) para o conserto começar.", "ok")
+            else: self.toast(f"O Windows não aceitou marcar o disco {d}. Veja o Registro.", "err")
+        self._run_bg("chkdsk_fix", "sistema", lambda: schedule_disk_fix(d, self.console), done)
+
+    def _build_chkdsk_section(self, parent):
+        box, actions = self._section(parent, "disco", "#402A16", C["warn"], "Erros no disco (chkdsk)",
+                                     "Procura erros no sistema de arquivos, que causam arquivo corrompido, travamento e pasta que não abre. "
+                                     "Dá para usar o PC enquanto isso. Erro simples o Windows já conserta na hora; o resto você escolhe consertar ao reiniciar.")
+        busy = self._flag("chkdsk"); res = getattr(self, "chkdsk_result", None)
+        self.btn(actions, "Procurando…" if busy else ("Procurar de novo" if res else "Procurar erros"), "info", self.check_disk_errors, big=True,
+                 disabled=busy or self._flag("chkdsk_fix")).pack(side="left")
+        for r in res or ():
+            if r["scheduled"]:
+                self._row(box, f"Disco {r['drive']}", [("O conserto começa quando você reiniciar o PC (Reiniciar, não Desligar).", C["dim"])], "Marcado para o reinício", "warn"); continue
+            self._row(box, f"Disco {r['drive']}", [(r["note"], C["dim"])], r["label"], r["kind"],
+                      ("Consertar ao reiniciar", "apply", lambda r=r: self.fix_disk_errors(r)) if r["fixable"] and not busy and not self._flag("chkdsk_fix") else None)
+        if busy: self._note(box, "SSD leva poucos minutos. HD grande pode passar de uma hora."); self._skeleton(box, 1)
+
     # ---------------------------------------------------------------- Perfis prontos (Otimizações)
     PROFILE_CHIPS = {"jogos": ("#123528", "ok"), "trabalho": ("#1B3350", "blue"), "pcfraco": ("#402A16", "warn")}
 

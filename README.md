@@ -22,7 +22,7 @@ A Windows 10 and 11 optimizer written in Python with Tkinter. It checks your PC,
 | **Services and Startup** (Serviços, Inicialização) | What runs in the background and what starts with Windows, explained before you turn anything off |
 | **Drivers** | Driver updates from Windows Update, matched to the right device, to update one or all |
 | **Apps** (Programas) | Outdated apps, install and uninstall through winget, backup before reinstalling Windows |
-| **System and Cleanup** (Sistema, Limpeza) | Disk health and speed, battery health (laptops), quick cleanup, what is using space and duplicate files |
+| **System and Cleanup** (Sistema, Limpeza) | Disk health and speed, file system errors (chkdsk), battery health (laptops), quick cleanup, what is using space and duplicate files |
 | **Restore** (Restauração) | History of everything PC Turbo changed, with undo; restore point; Windows repair (DISM and SFC) |
 
 It also has search with **Ctrl+K**, keyboard navigation, and support for Windows high contrast and text size.

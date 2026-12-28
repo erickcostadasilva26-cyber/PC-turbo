@@ -473,6 +473,20 @@ def self_test():
         finally: _dg.run=orig
         return [c[0] for c in calls]==["dism","sfc"] and calls[0][1]>=3600 and calls[1][2]=="utf-16-le" and res["kind"]=="ok" and res["sfc"]["kind"]=="repaired"
     check("reparo: DISM antes do SFC, prazos longos e UTF-16", _repair_order)
+    check("chkdsk: sem erros, corrigido na hora e limpeza", lambda: [chkdsk_verdict(c, 0)[1] for c in (0, 1, 2)] == ["Sem erros", "Corrigido", "Sem erros"])
+    check("chkdsk: volume com erro vence o código 0 e oferece o conserto", lambda: all(chkdsk_verdict(0, h)[0] == "err" and chkdsk_verdict(0, h)[3] for h in (1, 2, 3)))
+    check("chkdsk: falha de leitura não vira disco limpo nem pede conserto", lambda: all(chkdsk_verdict(c, None)[0] == "warn" and not chkdsk_verdict(c, None)[3] for c in (-2, -1, 3))
+          and chkdsk_verdict(13, 0)[0] == "warn" and chkdsk_verdict(13, 0)[3])
+    check("chkdsk: lê o estado do volume", lambda: parse_volume_health("HEALTH=2") == 2 and parse_volume_health("") is None and parse_volume_health("erro") is None)
+    def _chkdsk_commands():
+        calls = []; orig = (_dg.run, _dg.ps)
+        _dg.run = lambda args, **k: (calls.append(list(args)), (0, "ok"))[1]
+        _dg.ps = lambda script, **k: (calls.append(k["env"]), (0, "HEALTH=0"))[1]
+        try: r = scan_disk_errors("D:\\", lambda *_: None); ok = schedule_disk_fix("D:", lambda *_: None)
+        finally: _dg.run, _dg.ps = orig
+        return calls == [["chkdsk", "D:", "/scan"], {"LETRA": "D"}, ["fsutil", "dirty", "set", "D:"]] and r["kind"] == "ok" and ok
+    check("chkdsk: procurar só usa /scan e consertar só marca o reinício", _chkdsk_commands)
+    check("busca: chkdsk leva aos erros no disco", lambda: _first("chkdsk") == "Erros no disco (chkdsk)")
     def _one_click_contract():
         ts = build_tasks()
         for t in ts: t.state = False

@@ -355,6 +355,48 @@ def run_windows_repair(log):
     return {"dism": {"code": c1, "output": o1 or ""}, "sfc": {"code": c2, "output": o2 or "", "kind": classify_sfc(o2)},
             "kind": kind, "title": title, "detail": detail}
 
+# --------------------------------------------------------------------------
+# Erros no disco (chkdsk)
+# --------------------------------------------------------------------------
+# Lê o número cru do WMI (0 = íntegro; 1, 2 e 3 = precisa de verificação ou conserto): o texto do chkdsk muda com o idioma.
+VOLUME_HEALTH_PS = r"""
+$v=Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Volume | Where-Object {[string]$_.DriveLetter -eq $env:LETRA} | Select-Object -First 1
+if($v){'HEALTH='+[int]$v.CimInstanceProperties['HealthStatus'].Value}
+"""
+
+def parse_volume_health(text):
+    m = re.search(r"^HEALTH=(\d+)", str(text or ""), re.M)
+    return int(m.group(1)) if m else None
+
+def chkdsk_verdict(code, health):
+    """(tipo, etiqueta, explicação, dá para agendar o conserto). Códigos do chkdsk: 0 limpo, 1 corrigiu, 2 limpeza, 3 não conseguiu."""
+    if code == -2: return "warn", "Não terminou", "A verificação passou de 2 horas e foi interrompida. Tente de novo com o PC parado.", False
+    if code < 0: return "warn", "Não verificado", "O chkdsk não abriu. Veja o Registro.", False
+    if health: return "err", "Com erros", "O Windows achou erros que só dá para consertar com o disco livre, ao reiniciar o PC.", True
+    if code in (0, 2): return "ok", "Sem erros", "O sistema de arquivos está íntegro.", False
+    if code == 1: return "ok", "Corrigido", "Havia erros e o Windows consertou na hora.", False
+    if code == 3: return "warn", "Não verificado", "O chkdsk não conseguiu verificar este disco. Acontece com disco que não é NTFS ou está bloqueado pelo BitLocker.", False
+    return "warn", "Precisa de atenção", f"O chkdsk não deu o disco como limpo (código {code}). Consertar ao reiniciar faz a verificação completa.", True
+
+def scan_disk_errors(root, log):
+    """chkdsk /scan: verifica com o Windows em uso, sem reiniciar. O que é simples o próprio Windows conserta na hora."""
+    drive = root[:2]
+    log(f"iniciando chkdsk {drive} /scan")
+    code, out = run(["chkdsk", drive, "/scan"], timeout=7200, encoding="oem")
+    _, health_out = ps(VOLUME_HEALTH_PS, timeout=60, env={"LETRA": drive[0]})
+    health = parse_volume_health(health_out)
+    kind, label, note, fixable = chkdsk_verdict(code, health)
+    log(f"chkdsk {drive} terminou com código {code}, estado do volume {health}: {label}")
+    for line in [l.strip() for l in (out or "").splitlines() if l.strip()][-12:]: log(f"chkdsk  {line}")
+    return {"drive": drive, "kind": kind, "label": label, "note": note, "fixable": fixable, "scheduled": False}
+
+def schedule_disk_fix(drive, log):
+    """Marca o disco para o Windows verificar e consertar no próximo reinício. Usa o fsutil porque o chkdsk /f faz
+    perguntas (S/N ou Y/N, conforme o idioma) e, em disco de dados, desmontaria o disco com arquivos abertos."""
+    code, out = run(["fsutil", "dirty", "set", drive], timeout=30, encoding="oem")
+    log(f"fsutil dirty set {drive}: código {code} {out}")
+    return code == 0
+
 
 # Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.
 __all__ = [n for n in list(globals()) if not n.startswith("__")]
