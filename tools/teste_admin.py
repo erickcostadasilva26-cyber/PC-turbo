@@ -2,7 +2,7 @@
 """Aplica, confere e desfaz de verdade tudo o que o PC Turbo muda como administrador.
 Só roda no Windows descartável do GitHub (Actions) ou numa máquina virtual do Hyper-V: em PC de verdade ele se recusa,
 porque mexe em serviços, energia, rede e registro. Na máquina virtual, abra "Testar na maquina virtual.bat": são 3 etapas, com reinício entre elas."""
-import json, os, shutil, subprocess, sys, tempfile, time, traceback
+import ctypes, json, os, shutil, subprocess, sys, tempfile, time, traceback
 GITHUB = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
 def _model():
     try: return subprocess.run(["powershell", "-NoProfile", "-Command", "$c=Get-CimInstance Win32_ComputerSystem; $c.Manufacturer+'|'+$c.Model"], capture_output=True).stdout.decode("utf-8", "replace").strip()
@@ -10,6 +10,7 @@ def _model():
 if not GITHUB and _model() != "Microsoft Corporation|Virtual Machine":
     raise SystemExit("Este teste só roda no Windows do GitHub ou numa máquina virtual do Hyper-V. Nada foi feito.")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if os.name == "nt": ctypes.windll.kernel32.FreeConsole = lambda: 1   # o PC Turbo fecha o terminal ao carregar; aqui o resultado sai nele
 from pcturbo import selftest as S
 G = lambda n: S.__dict__[n]
 R, LOG, OUT = [], [], None; log = lambda l: LOG.append(str(l)); J = G("JOURNAL")
