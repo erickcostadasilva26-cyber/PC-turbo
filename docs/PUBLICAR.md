@@ -20,6 +20,16 @@ O PC Turbo instalado procura versão nova sozinho ao abrir. Ele lê o arquivo `a
 
 Pronto: quem tem o PC Turbo instalado recebe o aviso "Versão nova disponível" na próxima vez que abrir, e atualiza em **Restauração > PC Turbo neste PC > Atualizar**.
 
+## A chave de assinatura
+
+Desde a 6.6.1, o PC Turbo instalado só aceita uma versão nova se o `atualizacao.json` tiver a sua assinatura. Assim, quem invadir a conta do GitHub não consegue mandar uma versão falsa para quem já instalou.
+
+- **Na primeira vez**, o `Gerar EXE v6.bat` cria a chave em `C:\Users\<você>\PC Turbo - chave de atualizacao` e grava a parte pública em `pcturbo/update_key.py`. Envie esse arquivo no commit: ele é público mesmo.
+- **Copie a pasta da chave para um pendrive.** Se ela se perder, quem já instalou não atualiza mais sozinho e precisa baixar o instalador à mão.
+- **Nunca** ponha a chave no GitHub, na nuvem ou numa conversa.
+- **PC novo ou formatado:** copie a pasta do pendrive para o mesmo lugar antes de gerar. Sem ela, o `.bat` para e avisa.
+- **Verificação em duas etapas:** deixe ligada no GitHub, em Settings > Password and authentication.
+
 ## Cuidados
 
 - **A tag precisa bater com a versão** do `core.py`: o `atualizacao.json` aponta para `releases/download/v<versão>/PC_Turbo_6.exe`.

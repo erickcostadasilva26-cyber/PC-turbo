@@ -18,6 +18,15 @@ def _within(child, parent):
     c, p = _norm(child), _norm(parent)
     return c == p or c.startswith(p.rstrip("\\/") + os.sep)
 
+def _plain_path(base, path):
+    """True se `path` está dentro de `base` e nenhuma pasta no caminho é link."""
+    base, path = os.path.normpath(base), os.path.normpath(path)
+    if _norm(base) == _norm(path) or not _within(path, base): return False
+    while _norm(path) != _norm(base):
+        if _is_link(path): return False
+        path = os.path.dirname(path)
+    return True
+
 def _protected_dirs():
     """(sistema, pastas pessoais, estruturais): o que a limpeza personalizada jamais pode tocar."""
     env = os.environ.get
@@ -433,10 +442,14 @@ def purge_dir(path, log, label=None):
     if not path or not os.path.isabs(path) or not os.path.isdir(path): return 0, 0
     label = label or path
     if SIM: log(f"[simulação] nada foi apagado em {label}"); return 0, 0
+    home = os.getenv("USERPROFILE") or os.path.expanduser("~")
+    if not _plain_path(home if _within(path, home) else os.path.splitdrive(os.path.abspath(path))[0] + os.sep, path):
+        log(f"ignorado    {label}: a pasta é um link para outro lugar (nada foi apagado)"); return 0, 0
     protected = _protected_paths()
     for entry in os.listdir(path):
         full = os.path.join(path, entry)
         if os.path.normcase(os.path.abspath(full)) in protected: continue
+        if os.path.isdir(full) and _is_link(full): continue
         try:
             if os.path.isfile(full) or os.path.islink(full):
                 size = os.path.getsize(full); os.remove(full); items += 1; freed += size

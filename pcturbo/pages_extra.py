@@ -17,10 +17,11 @@ from .updates import *  # noqa: F401,F403
 KIND_COLORS = {"ok": (C["ok"], "#123528"), "warn": (C["warn"], "#402A16"), "err": (C["risk"], "#4A1A22"), "info": (C["dim"], C["raised"])}
 
 def open_in_explorer(path, select=False):
+    """Abre pelo Explorer: o navegador ou programa que abre o arquivo não herda o administrador do PC Turbo."""
     if not IS_WIN or not path: return
     try:
-        if select: subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
-        else: os.startfile(path)
+        # Entre aspas à mão: o Explorer corta o caminho na vírgula, e em lista o Python só põe aspas quando há espaço.
+        subprocess.Popen(f'"{tool_path("explorer")}" {"/select," if select else ""}"{os.path.normpath(path)}"')
     except OSError: pass
 
 
@@ -236,7 +237,7 @@ class MaintenancePages:
                                      "Drivers e peças que o Windows marcou com erro no Gerenciador de Dispositivos. Só lê.", pady=(16, 8))
         busy = self._flag("devices"); res = getattr(self, "devices_result", None)
         self.btn(actions, "Lendo…" if busy else "Verificar de novo", "info", self.check_devices, big=True, disabled=busy).pack(side="left", padx=(0, 12))
-        self.btn(actions, "Gerenciador de Dispositivos", "info", lambda: open_in_explorer("devmgmt.msc"), big=True).pack(side="left")
+        self.btn(actions, "Gerenciador de Dispositivos", "info", lambda: subprocess.Popen([tool_path("mmc"), os.path.join(SYSTEM_DIR, "devmgmt.msc")]) if IS_WIN else None, big=True).pack(side="left")
         if busy: self._skeleton(box); return
         if res is None: return
         if not res["ok"]: self._note(box, "O Windows não respondeu. Tente de novo.", C["warn"]); return

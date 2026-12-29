@@ -86,8 +86,8 @@ def icon_png_for_file(exe):
                   "$i=[System.Drawing.Icon]::ExtractAssociatedIcon($source); "
                   "if($i){$b=$i.ToBitmap();$b.Save($dest,[System.Drawing.Imaging.ImageFormat]::Png);$b.Dispose();$i.Dispose()}")
         env = os.environ.copy(); env["PC_TURBO_ICON_SOURCE"] = exe; env["PC_TURBO_ICON_TARGET"] = target
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                        "-Command", script], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        subprocess.run([tool_path("powershell"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-Command", PS_UTF8_PREFIX + script], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        creationflags=CREATE_NO_WINDOW, timeout=5, check=False)
         return target if os.path.isfile(target) and os.path.getsize(target) > 64 else ""
     except (OSError, subprocess.SubprocessError, ValueError):

@@ -6,6 +6,7 @@ from .tasks import *  # noqa: F401,F403
 from .diagnostics import *  # noqa: F401,F403
 from .inventory import *  # noqa: F401,F403
 from .maintenance import *  # noqa: F401,F403
+from .update_key import UPDATE_KEY
 import urllib.request
 
 # --------------------------------------------------------------------------
@@ -178,8 +179,8 @@ def run_hidden_later(command, seconds):
     Roda a partir da pasta do Windows: se o cmd ficasse dentro da pasta a apagar, o rmdir não conseguia apagá-la."""
     if IS_WIN and command:
         # Linha de comando em texto: em lista, o Python escapava as aspas do caminho (\") e o cmd entendia errado.
-        subprocess.Popen(f'cmd /d /c "ping 127.0.0.1 -n {int(seconds) + 1} >nul & {command}"', creationflags=CREATE_NO_WINDOW, close_fds=True,
-                         cwd=os.getenv("SystemRoot") or tempfile.gettempdir())
+        subprocess.Popen(f'"{tool_path("cmd")}" /d /c "{tool_path("ping")} 127.0.0.1 -n {int(seconds) + 1} >nul & {command}"', creationflags=CREATE_NO_WINDOW, close_fds=True,
+                         cwd=os.path.dirname(SYSTEM_DIR))
 
 def remove_old_install_leftover(log):
     """Pasta antiga de AppData que ficou para trás depois da mudança (até a 6.3.1 o rmdir rodava de dentro dela e falhava)."""
@@ -255,7 +256,7 @@ def uninstall_app(remove_data, log):
 # --------------------------------------------------------------------------
 # Atualização automática do PC Turbo
 # --------------------------------------------------------------------------
-# Endereço de um arquivo JSON: {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<64 hex>", "notes": "..."}.
+# Endereço de um arquivo JSON: {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<64 hex>", "notes": "...", "sig": "<assinatura>"}.
 # Fixo no código: nenhum arquivo do usuário troca de onde vem a atualização.
 # Publicado junto com cada versão em Releases do GitHub (ver docs/PUBLICAR.md). "latest" aponta sempre para a mais nova.
 UPDATE_MANIFEST_URL = "https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/latest/download/atualizacao.json"
@@ -287,13 +288,33 @@ def update_url():
 def version_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4]) or (0,)
 
-def validate_manifest(m):
-    """Só aceita https, versão e SHA-256 bem formados. Devolve o manifesto limpo ou levanta ValueError com o motivo."""
+def signed_bytes(m):
+    """O que é assinado: todos os campos que o programa usa."""
+    return json.dumps({k: str(m.get(k) or "") for k in ("version", "url", "sha256", "notes")}, sort_keys=True).encode("ascii")
+
+_SHA256_INFO = bytes.fromhex("3031300d060960864801650304020105000420")   # diz "SHA-256" dentro da assinatura (RFC 8017)
+
+def signature_block(data, size):
+    """Conteúdo de uma assinatura RSA PKCS#1 v1.5 com SHA-256, para uma chave de `size` bytes."""
+    tail = b"\0" + _SHA256_INFO + hashlib.sha256(data).digest()
+    return b"\0\1" + b"\xff" * (size - 2 - len(tail)) + tail
+
+def signature_ok(m, key=None):
+    """O arquivo de versão foi assinado com a chave privada de quem publica? Quem invadir a conta do GitHub não tem essa chave."""
+    n = int((UPDATE_KEY if key is None else key) or "0", 16); size = (n.bit_length() + 7) // 8
+    try: sig = bytes.fromhex(str(m.get("sig") or ""))
+    except ValueError: return False
+    if n.bit_length() < 3072 or len(sig) != size or int.from_bytes(sig, "big") >= n: return False
+    return hmac.compare_digest(pow(int.from_bytes(sig, "big"), 65537, n).to_bytes(size, "big"), signature_block(signed_bytes(m), size))
+
+def validate_manifest(m, key=None):
+    """Só aceita https, versão e SHA-256 bem formados, e assinados por quem publica o PC Turbo. Devolve o manifesto limpo ou levanta ValueError com o motivo."""
     if not isinstance(m, dict): raise ValueError("o arquivo de versão não é um JSON de objeto")
     url, sha, ver = str(m.get("url") or ""), str(m.get("sha256") or "").lower(), str(m.get("version") or "")
     if not url.startswith(UPDATE_DOWNLOAD_PREFIX): raise ValueError("o download não vem da página de versões do PC Turbo no GitHub")
     if not re.fullmatch(r"[0-9a-f]{64}", sha): raise ValueError("SHA-256 ausente ou inválido")
     if version_tuple(ver) == (0,): raise ValueError("versão inválida")
+    if not signature_ok(m, key): raise ValueError("o arquivo de versão não tem a assinatura de quem publica o PC Turbo")
     return {"version": ver, "url": url, "sha256": sha, "notes": str(m.get("notes") or "")[:600]}
 
 def _fetch(url, timeout=20, limit=200 * 1024 * 1024):
@@ -303,13 +324,13 @@ def _fetch(url, timeout=20, limit=200 * 1024 * 1024):
     if len(data) > limit: raise ValueError("arquivo grande demais")
     return data
 
-def check_update(fetch=_fetch):
+def check_update(fetch=_fetch, key=None):
     """{'state': 'off'|'none'|'available'|'error', ...}. Não baixa o programa, só o arquivo de versão."""
     url = update_url()
     if not url: return {"state": "off"}
     try:
         if not url.lower().startswith("https://"): raise ValueError("o endereço do arquivo de versão precisa ser https")
-        m = validate_manifest(json.loads(fetch(url).decode("utf-8-sig")))
+        m = validate_manifest(json.loads(fetch(url).decode("utf-8-sig")), key)
     except Exception as ex:
         return {"state": "error", "error": str(ex)}
     if version_tuple(m["version"]) <= version_tuple(VERSION): return {"state": "none", "latest": m["version"]}

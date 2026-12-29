@@ -33,7 +33,8 @@ Para quem vai mexer no código. O que mudou em cada versão está no `CHANGELOG.
 
 ## Regras que evitam problemas
 
-- **Comandos do Windows:** sempre por `run()` ou `ps()`. Valor que vem de fora (nome de arquivo, tarefa, pacote) vai em `env=` e é lido no script como `$env:NOME`; nunca dentro do texto do comando.
+- **Comandos do Windows:** sempre por `run()` ou `ps()`. Valor que vem de fora (nome de arquivo, tarefa, pacote) vai em `env=` e é lido no script como `$env:NOME`; nunca dentro do texto do comando. Processo aberto por fora de `run()` usa `tool_path("nome")`.
+- **Pastas do usuário:** qualquer programa pode trocá-las por links, e o PC Turbo roda como administrador. Antes de apagar, confira com `_plain_path()`.
 - **Mudanças no sistema:** passam pelo `JOURNAL` para poder desfazer em Restauração.
 - **Preferências:** `save_settings(chave=valor)`. `SETTINGS` e `CUSTOM` são atualizados no lugar, porque todos os módulos usam o mesmo dicionário.
 - **Cores:** o desenho é feito no tema escuro (`C` em `theme.py`). Não existe tema claro (decisão de design). Só o alto contraste do Windows é traduzido na hora de pintar (`install_theme_layer`). Use as cores de `C`.
@@ -45,11 +46,11 @@ Para quem vai mexer no código. O que mudou em cada versão está no `CHANGELOG.
 - **Instalador:** o `Gerar EXE v6.bat` gera `dist_v6\PC_Turbo_Setup_<versão>.exe` a partir de `installer\PC_Turbo_v6.iss` (Inno Setup). Ele instala na mesma pasta descrita abaixo e registra em Configurações > Aplicativos (`PCTurbo_is1`).
 - **Instalar pelo programa:** o `PC_Turbo_6.exe` aberto de fora da pasta instalada oferece instalar (uma vez). Vai para `%ProgramFiles%\PC Turbo`, cria o atalho no Menu Iniciar e registra em Configurações > Aplicativos (`HKCU\...\Uninstall\PCTurbo`). Não pede administrador.
 - **Desinstalar:** Configurações > Aplicativos chama `PC_Turbo_6.exe --uninstall`.
-- **Atualizar sozinho:** já ligado: `UPDATE_MANIFEST_URL` em `updates.py` aponta para o `atualizacao.json` da versão mais nova em Releases do GitHub. O `Gerar EXE v6.bat` gera esse arquivo (`tools/gerar_atualizacao.py`); o passo a passo está em `docs/PUBLICAR.md`. Para usar outro endereço, troque `UPDATE_MANIFEST_URL` (ou `"update_url"` no `personalizacao.json`) com o endereço https de um JSON:
+- **Atualizar sozinho:** já ligado: `UPDATE_MANIFEST_URL` em `updates.py` aponta para o `atualizacao.json` da versão mais nova em Releases do GitHub. O `Gerar EXE v6.bat` gera esse arquivo (`tools/gerar_atualizacao.py`); o passo a passo está em `docs/PUBLICAR.md`. O formato do JSON:
   ```json
-  {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<SHA-256 do .exe>", "notes": "O que mudou"}
+  {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<SHA-256 do .exe>", "notes": "O que mudou", "sig": "<assinatura>"}
   ```
-  O SHA-256 sai com `Get-FileHash .\PC_Turbo_6.exe -Algorithm SHA256` no PowerShell. O programa só aceita https, confere o SHA-256 antes de trocar e volta o .exe antigo se a troca falhar.
+  `sig` é uma assinatura RSA (PKCS#1 v1.5, SHA-256) dos outros quatro campos, feita com a chave privada de quem publica e conferida com `UPDATE_KEY` (`update_key.py`). O programa só aceita https e assinatura válida, confere o SHA-256 antes de trocar e volta o .exe antigo se a troca falhar.
 
 ## Dados do programa
 

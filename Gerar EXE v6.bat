@@ -3,6 +3,14 @@ cd /d "%~dp0"
 rem Gera dist_v6\PC_Turbo_6.exe e o instalador dist_v6\PC_Turbo_Setup_VERSAO.exe. Log completo em gerar_exe_log.txt.
 set PY=py -3.14
 %PY% --version >nul 2>&1 || set PY=py -3
+rem Chave que assina as atualizacoes: cria na primeira vez e depois so confere. Fica fora do projeto.
+rem A mensagem passa pelo arquivo: o PC Turbo solta esta janela ao carregar, e escrever direto nela da erro.
+set PYTHONIOENCODING=cp850
+%PY% tools\gerar_atualizacao.py --chave > gerar_exe_log.txt 2>&1
+set ERRO=%errorlevel%
+set PYTHONIOENCODING=
+type gerar_exe_log.txt
+if not "%ERRO%"=="0" ( echo Sem a chave de assinatura nada foi gerado. & pause & exit /b 1 )
 echo Gerando o PC Turbo 6.exe... (pode levar 1 a 3 minutos)
 (
   echo === python ===
@@ -11,13 +19,17 @@ echo Gerando o PC Turbo 6.exe... (pode levar 1 a 3 minutos)
   %PY% PC_Turbo_v6.py --self-test
 ) > gerar_exe_log.txt 2>&1
 if errorlevel 1 ( echo Os testes falharam. Nada foi gerado. Veja gerar_exe_log.txt & pause & exit /b 1 )
+rem Versao fixa e testada: uma versao nova com problema nao entra sozinha no programa.
+rem O .exe antigo sai antes: se a geracao falhar, ele nao pode ser assinado como se fosse o novo.
+if exist "dist_v6\PC_Turbo_6.exe" del "dist_v6\PC_Turbo_6.exe"
 (
   echo === pyinstaller ===
-  %PY% -m PyInstaller --version || %PY% -m pip install --user pyinstaller
+  %PY% -m pip install --user pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.7
   %PY% -m PyInstaller --noconfirm --clean --distpath dist_v6 --workpath build_v6 PC_Turbo_v6.spec
 ) >> gerar_exe_log.txt 2>&1
 if not exist "dist_v6\PC_Turbo_6.exe" ( echo O build falhou. Veja gerar_exe_log.txt & pause & exit /b 1 )
 echo Pronto: dist_v6\PC_Turbo_6.exe
+if exist "dist_v6\atualizacao.json" del "dist_v6\atualizacao.json"
 %PY% tools\gerar_atualizacao.py >> gerar_exe_log.txt 2>&1
 if exist "dist_v6\atualizacao.json" ( echo Pronto: dist_v6\atualizacao.json ) else ( echo O atualizacao.json nao foi gerado. Veja gerar_exe_log.txt )
 

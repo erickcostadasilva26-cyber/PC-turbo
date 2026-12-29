@@ -142,6 +142,62 @@ def self_test():
                 return open(vit).read() == "original"
         finally: _core.JOURNAL_FILE = old
     check("segurança: histórico adulterado fora do PC Turbo não é executado", _forjada)
+    def _purge_link():
+        """Pasta trocada por um link: nem ela, nem uma pasta acima dela, nem um link dentro dela levam a limpeza para outro lugar."""
+        import tempfile as _t
+        old = globals()["SIM"], globals()["save_settings"]
+        with _t.TemporaryDirectory() as td:
+            td = os.path.realpath(td); victim = os.path.join(td, "outro programa"); os.makedirs(os.path.join(victim, "sub"))
+            for f in ("motor.dll", os.path.join("sub", "b.dll")): open(os.path.join(victim, f), "w").close()
+            trash = os.path.join(td, "lixo"); os.makedirs(trash); open(os.path.join(trash, "a.tmp"), "w").close()
+            def link(where):
+                if IS_WIN: subprocess.run([tool_path("cmd"), "/d", "/c", "mklink", "/J", where, victim], capture_output=True, check=True)
+                else: os.symlink(victim, where)
+            link(os.path.join(td, "CrashDumps")); link(os.path.join(trash, "dentro"))
+            try:
+                _setg("SIM", False); _setg("save_settings", lambda **k: True)
+                for p in ("CrashDumps", os.path.join("CrashDumps", "sub"), "lixo"): purge_dir(os.path.join(td, p), lambda _s: None)
+            finally: _setg("SIM", old[0]); _setg("save_settings", old[1])
+            return os.path.isfile(os.path.join(victim, "motor.dll")) and os.path.isfile(os.path.join(victim, "sub", "b.dll")) and not os.path.exists(os.path.join(trash, "a.tmp"))
+    check("segurança: a limpeza não segue pasta trocada por link", _purge_link)
+    def _planted():
+        """Histórico deixado na pasta do usuário é ignorado; pasta protegida criada por um programa comum é posta de lado."""
+        import tempfile as _t
+        names = ("IS_WIN", "SECURE_DIR", "JOURNAL_FILE", "DATA_DIR", "is_admin", "file_owner", "lock_secure_dir")
+        old = {n: getattr(_core, n) for n in names}; jold = JOURNAL.entries, JOURNAL.actions, JOURNAL._key
+        def go(owner, td):
+            for n, v in (("SECURE_DIR", os.path.join(td, "PC Turbo")), ("JOURNAL_FILE", os.path.join(td, "PC Turbo", "journal.json")), ("DATA_DIR", os.path.join(td, "usuario")),
+                         ("IS_WIN", True), ("is_admin", lambda: True), ("file_owner", lambda _p: owner), ("lock_secure_dir", lambda *_a: True)): setattr(_core, n, v)
+            JOURNAL.entries, JOURNAL.actions, JOURNAL._key = [], [], None
+            os.makedirs(_core.DATA_DIR); os.makedirs(_core.SECURE_DIR)
+            k = b"a" * 32; open(os.path.join(_core.SECURE_DIR, "journal.key"), "wb").write(k)
+            e = {"kind": "reg", "key": "A|x", "old": 1}
+            _j = Journal.__new__(Journal); _j._key = ("teste", k); e["mac"] = _j._mac(e)
+            for p in (_core.JOURNAL_FILE, os.path.join(_core.DATA_DIR, "journal.json")): open(p, "w").write(json.dumps({"entries": [e], "actions": []}))
+            JOURNAL.load(); _core.protect_journal(lambda _s: None)
+            return [x for x in JOURNAL.entries if JOURNAL.entry_ok(x)]
+        try:
+            with _t.TemporaryDirectory() as a, _t.TemporaryDirectory() as b, _t.TemporaryDirectory() as c:
+                return go("S-1-5-21-1-2-3-1001", a) == [] and go("", b) == [] and len(go("S-1-5-32-544", c)) == 1
+        finally:
+            for n, v in old.items(): setattr(_core, n, v)
+            JOURNAL.entries, JOURNAL.actions, JOURNAL._key = jold
+    check("segurança: histórico plantado por outro programa não é aceito", _planted)
+    def _tools():
+        """Programa do Windows só pelo caminho completo; winget só se o atalho aponta para o pacote da Microsoft."""
+        def raw(pkg, target, tag=0x8000001B):
+            body = struct.pack("<I", 3) + "\0".join((pkg, pkg + "!winget", target, "0", "")).encode("utf-16-le")
+            return struct.pack("<IHH", tag, len(body), 0) + body
+        pkg = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe"; drive = (os.path.splitdrive(_core.SYSTEM_DIR)[0] or "C:")
+        good = drive + r"\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_1.29.0.0_x64__8wekyb3d8bbwe\winget.exe"
+        fake = [raw(pkg, r"C:\Users\x\mal.exe"), raw("Outro_8wekyb3d8bbwe", good), raw(pkg, good, 0xA000000C), raw(pkg, good.replace("winget.exe", r"..\..\..\Users\x\mal.exe")), b"", b"MZ" * 20]
+        names = ("whoami", "powershell", "explorer", "icacls", "takeown", "schtasks", "powercfg", "netsh", "reg", "sc", "net", "ipconfig", "cmd", "ping", "fsutil", "chkdsk", "sfc", "DISM", "taskkill", "mmc")
+        if IS_WIN and not os.getenv("WINELOADER"):
+            if not all(tool_path(n).lower().startswith(os.path.dirname(_core.SYSTEM_DIR).lower() + os.sep) for n in names): return False
+            try: tool_path("programa-que-nao-existe"); return False
+            except FileNotFoundError: pass
+        return winget_link_target(raw(pkg, good)) == good and not any(winget_link_target(f) for f in fake)
+    check("segurança: programas do Windows pelo caminho completo e winget conferido", _tools)
     check("segurança: pacote de suporte sem a pasta e o nome do usuário", lambda: "%USERPROFILE%" in anonymize(os.path.join(os.path.expanduser("~"), "x.txt")) and os.path.expanduser("~") not in anonymize(os.path.expanduser("~")))
     check("busca: lupa 3D da barra lateral existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "icons3d", "buscar_26.png"))))
     check("velocímetro: imagem do disco existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "velocimetro_disco.png"))))
@@ -330,8 +386,14 @@ def self_test():
         class _S: root = _R()
         App._fit_dialog(_S(), _W(), 860, 760, 720, 580)
         return calls and calls[0].startswith("860x678+") and calls[1] == (720, 580)
-    check("atualização: manifesto da versão aponta para o .exe certo e passa na validação", lambda: (lambda m: validate_manifest(m)["url"].endswith("/v6.2.0/PC_Turbo_6.exe")
-          and m["sha256"] == hashlib.sha256(b"exe").hexdigest() and update_url().startswith("https://github.com/"))(build_manifest("6.2.0", b"exe")))
+    # Par de chaves só destes testes (não serve para publicar).
+    _n, _d = int("b163e70b6547aaffdeda5c4efbca66c0241d06195f623a81260a475b3136622b3dfdff31bce15f33faed0479c60bf7e28c90d89e4d0ceccc08997fcdfa5e3ad3e303729e8b583986bbd8c8e46b2e89368100ff82bfd35f55e6ee115bb65546dfa3d1641660efc127cf02a5fbaa52e3d8a9ba28577d4cbb88a5fc25621d5daa24df8c94e1018e70c789348e4c7b00ce8aadca5736fdca1fcf0333896a6fda8e257aa384c82b893f28e121f37739810bfcfbf9e87fcbcf27e8e727c85c888a197bc090d7fa35d84a15e3d831a2259aaefa6f6794e6d39f7ba0a7fd8099576fae43a2d21c1a096c48081336f4db5599aba9d3370eb9c2798898dd41f12141b142a967346a330309478c238b314779d5e7bcfed015672799e050cb451f7ebceb678c2479bb0fbe13d95f8fecf2cf3d6d56f19577000b1366697c7d09fa2d6f5bc37d6f1059b9ff636e3b644ea54d30818dd0eedc31d88feb1574a99683215b368f372d54ceea847e5da0db73ed80d2f8f459be9d9e701615e933db46e5611bb9eafb", 16), int("78859b0e563916f56c1ecdee0f24b977d244b2be01dd32d19d7e4d4130a5f5a67cab37fbd758bfcdb36a66e4559987d1ed269e8f11642e296103b66b5e2774592c7da2a6c0280eedaef767ecdac37f211173f17b3984521f93a4b4d123882249d025b83026df8b3a80d1e56b8f0928b3d903c420be455302eb18bad5ffa63d59e1336f6b0a3d4573e61a0250387553df2945d90cc80c58e591beb67c562d6c224efd75068b38815bbc67219d45ec124a257172b91d045e0834e34a1c1d0f0c625d175066e3473ad1325e5c5f7f63c89b38c64317a95594947a8cca1293400a4ab720295e9f2ad460ae62de9800288f2f30bf2afc3786a3c10f1b8ba5c33aac738a7c45fc81ea56fa6db1330a62477a3ea9f59f7bbcc6e6650084e1ea6cb309447eaf6783333228d825a267cbc7fce05e4619dc9cd7bf48fa94b18892f5b738fc99961ff7f7fd2c55a9a3e75db7a15a47aab74f34c3c9d80572c0e342df06ccbc5dce53256fbb6fb90e3586cfff32ba727928b129b202fb14b70447e959dae9", 16)
+    def _signed(m):
+        size = (_n.bit_length() + 7) // 8
+        return {**m, "sig": pow(int.from_bytes(signature_block(signed_bytes(m), size), "big"), _d, _n).to_bytes(size, "big").hex()}
+    _key = f"{_n:x}"
+    check("atualização: manifesto da versão aponta para o .exe certo e passa na validação", lambda: (lambda m: validate_manifest(m, _key)["url"].endswith("/v6.2.0/PC_Turbo_6.exe")
+          and m["sha256"] == hashlib.sha256(b"exe").hexdigest() and update_url().startswith("https://github.com/"))(_signed(build_manifest("6.2.0", b"exe"))))
     def _fresh_env():
         old = dict(os.environ)
         try:
@@ -438,20 +500,25 @@ def self_test():
             return good and bad
     check("ícone do programa: lê o DisplayIcon em todos os formatos (aspas, índice, espaços)", _display_icon)
     _sha = hashlib.sha256(b"novo exe").hexdigest()
-    _man = {"version": "9.9.0", "url": UPDATE_EXE_URL.format(version="9.9.0"), "sha256": _sha}
+    _man = _signed({"version": "9.9.0", "url": UPDATE_EXE_URL.format(version="9.9.0"), "sha256": _sha})
+    def _forged():
+        """Sem assinatura, com assinatura de outro conteúdo, de outra chave ou com o programa sem chave: tudo recusado."""
+        bad = [{**_man, "sig": ""}, {**_man, "sig": "zz"}, {**_man, "sig": "00" * 384}, {**_man, "sha256": "0" * 64}, {**_man, "notes": "x"}, {**_man, "version": "9.9.1"}]
+        return signature_ok(_man, _key) and not any(signature_ok(m, _key) for m in bad) and not signature_ok(_man, "") and not signature_ok(_man, f"{_n + 2:x}")
+    check("segurança: atualização sem a assinatura de quem publica é recusada", _forged)
     def _bad_manifests():
         for m in ({**_man, "url": "http://x"}, {**_man, "url": "https://exemplo.com/PC_Turbo_6.exe"},
                   {**_man, "url": "https://github.com/outra-pessoa/PC-turbo/releases/download/v9/PC_Turbo_6.exe"}, {**_man, "sha256": "abc"}, {**_man, "version": "x"}, []):
-            try: validate_manifest(m); return False
+            try: validate_manifest(_signed(m) if isinstance(m, dict) else m, _key); return False
             except ValueError: pass
         return True
-    check("atualização: só aceita .exe da página de versões do PC Turbo no GitHub, com SHA-256", lambda: version_tuple("6.10.0") > version_tuple("6.9.9") and validate_manifest(_man)["version"] == "9.9.0" and _bad_manifests())
+    check("atualização: só aceita .exe da página de versões do PC Turbo no GitHub, com SHA-256", lambda: version_tuple("6.10.0") > version_tuple("6.9.9") and validate_manifest(_man, _key)["version"] == "9.9.0" and _bad_manifests())
     def _check_update():
         old = CUSTOM.get("update_url")
         CUSTOM["update_url"] = "https://exemplo.com/versao.json"
         try:
-            newer = check_update(lambda url, timeout=20: json.dumps(_man).encode())
-            same = check_update(lambda url, timeout=20: json.dumps({**_man, "version": VERSION}).encode())
+            newer = check_update(lambda url, timeout=20: json.dumps(_man).encode(), _key)
+            same = check_update(lambda url, timeout=20: json.dumps(_signed({**_man, "version": VERSION})).encode(), _key)
             broken = check_update(lambda url, timeout=20: b"<html>")
             ignored = update_url() == UPDATE_MANIFEST_URL   # personalizacao.json não troca de onde vem a atualização
         finally:

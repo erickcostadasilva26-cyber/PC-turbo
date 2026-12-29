@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Base: constantes, comandos do Windows (run/ps), registro, histórico (Journal), favoritos e preferências."""
 
+import contextlib
 import ctypes
 import fnmatch
 import hashlib
@@ -9,10 +10,12 @@ import itertools
 import locale
 import json
 import math
+import ntpath
 import os
 import platform
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -34,7 +37,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.6.0"
+VERSION = "6.6.1"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -65,6 +68,67 @@ if IS_WIN:
     from ctypes import wintypes
 
 # --------------------------------------------------------------------------
+# Programas do Windows pelo caminho completo. Só pelo nome, o Windows procura antes na pasta do PC Turbo e nas do usuário:
+# um programa comum deixaria lá um "powershell.exe" falso, e ele rodaria como administrador.
+# --------------------------------------------------------------------------
+def _system_dir():
+    """C:\\Windows\\System32, perguntado ao Windows (a variável SystemRoot pode ser trocada pelo usuário)."""
+    if not IS_WIN: return ""
+    buf = ctypes.create_unicode_buffer(260); ctypes.windll.kernel32.GetSystemDirectoryW(buf, 260)
+    return buf.value
+
+SYSTEM_DIR = _system_dir()
+if IS_WIN:   # estas variáveis fazem o PowerShell carregar uma DLL escolhida por quem as criou
+    for _k in list(os.environ):
+        if _k.upper().startswith(("COR_", "CORECLR_", "COMPLUS_")): os.environ.pop(_k, None)
+
+def tool_path(name):
+    """Caminho completo de um programa que vem com o Windows. Não achou: FileNotFoundError (nunca cai na busca pelo nome)."""
+    if not IS_WIN or os.path.isabs(name): return name
+    exe = name if name.lower().endswith(".exe") else name + ".exe"
+    for folder in (SYSTEM_DIR, os.path.join(SYSTEM_DIR, "WindowsPowerShell", "v1.0"), os.path.dirname(SYSTEM_DIR)):
+        if os.path.isfile(os.path.join(folder, exe)): return os.path.join(folder, exe)
+    raise FileNotFoundError(name)
+
+def winget_link_target(raw):
+    """O winget.exe do usuário é um atalho especial (APPEXECLINK) para o pacote da Microsoft. Lê os bytes dele e devolve o .exe
+    de destino, ou "" se não for o winget verdadeiro. O destino fica em Program Files\\WindowsApps, onde nem administrador grava."""
+    if len(raw) < 12 or struct.unpack_from("<I", raw)[0] != 0x8000001B: return ""
+    parts = raw[12:8 + struct.unpack_from("<H", raw, 4)[0]].decode("utf-16-le", "replace").split("\0")
+    if len(parts) < 3 or parts[0].lower() != "microsoft.desktopappinstaller_8wekyb3d8bbwe": return ""
+    target = ntpath.normpath(parts[2]); drive = ntpath.splitdrive(SYSTEM_DIR)[0] or "C:"
+    root = drive + r"\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_"
+    return target if target.lower().startswith(root.lower()) and target.lower().endswith(".exe") else ""
+
+@contextlib.contextmanager
+def _winget_path():
+    """winget.exe conferido e preso (ninguém consegue trocar o arquivo) enquanto o comando roda."""
+    k32 = ctypes.WinDLL("kernel32"); k32.CreateFileW.restype = ctypes.c_void_p
+    k32.CreateFileW.argtypes = [ctypes.c_wchar_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    k32.DeviceIoControl.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]; invalid = ctypes.c_void_p(-1).value
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        path = os.path.join(folder.strip('"'), "winget.exe")
+        if not os.path.isabs(path): continue
+        for access in (0x80000000, 0):   # GENERIC_READ prende o arquivo; sem essa permissão, só lê o atalho e abre direto o destino protegido
+            h = k32.CreateFileW(path, access, 1, None, 3, 0x02200000, None)   # FILE_SHARE_READ, OPEN_EXISTING, o próprio atalho (não o destino)
+            if h in (None, invalid): continue
+            try:
+                buf = ctypes.create_string_buffer(16384); n = wintypes.DWORD()
+                ok = k32.DeviceIoControl(h, 0x900A8, None, 0, buf, len(buf), ctypes.byref(n), None)   # FSCTL_GET_REPARSE_POINT
+                target = winget_link_target(buf.raw[:n.value]) if ok else ""
+                if target: yield path if access else target; return
+            finally: k32.CloseHandle(h)
+            break
+    raise FileNotFoundError("winget")
+
+def _is_link(path):
+    """Link simbólico ou junção. O PC Turbo roda como administrador: seguir um deles mexeria em arquivos de outro lugar."""
+    try: st = os.lstat(path)
+    except OSError: return True
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)   # FILE_ATTRIBUTE_REPARSE_POINT
+
+# --------------------------------------------------------------------------
 # Conta de origem. Quando um usuário padrão digita a senha de OUTRO administrador no UAC,
 # o processo elevado enxerga o HKCU, o TEMP e o AppData desse administrador, não de quem está
 # usando o PC. A instância não elevada passa os dados da conta de origem; a elevada redireciona
@@ -76,7 +140,7 @@ SID_RE = re.compile(r"S-1-5-21(-\d+){4}")
 def current_user_sid():
     if not IS_WIN: return ""
     try:
-        p = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, stdin=subprocess.DEVNULL,
+        p = subprocess.run([tool_path("whoami"), "/user", "/fo", "csv", "/nh"], capture_output=True, stdin=subprocess.DEVNULL,
                            timeout=10, creationflags=CREATE_NO_WINDOW)
         m = re.search(r'"(S-1-5-[0-9-]+)"', p.stdout.decode("utf-8", "replace"))
         return m.group(1) if m else ""
@@ -184,7 +248,6 @@ LOG_FILE = os.path.join(DATA_DIR, "pc_turbo.log")
 # Por isso ele fica numa pasta que só administrador altera, e cada entrada é assinada (ver Journal.entry_ok).
 SECURE_DIR = os.path.join(os.getenv("PROGRAMDATA"), "PC Turbo") if os.getenv("PROGRAMDATA") else os.path.join(DATA_DIR, "seguro")
 JOURNAL_FILE = os.path.join(SECURE_DIR, "journal.json")
-OLD_JOURNAL_FILE = os.path.join(DATA_DIR, "journal.json")   # até a 6.3.0
 FAVORITES_FILE = os.path.join(DATA_DIR, "favorites.json")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
@@ -267,7 +330,8 @@ def run(args, timeout=90, encoding=None, env=None):
         kw = {"creationflags": CREATE_NO_WINDOW} if IS_WIN else {}
         if env: kw["env"] = {**os.environ, **{k: str(v) for k, v in env.items()}}
         # stdin fechado: nenhum comando filho fica esperando entrada nem herda um handle inválido (app sem console).
-        p = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, **kw)
+        with _winget_path() if IS_WIN and args[0] == "winget" else contextlib.nullcontext(tool_path(args[0])) as exe:
+            p = subprocess.run([exe, *args[1:]], capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, **kw)
         return p.returncode, (decode_output(p.stdout, encoding) + "\n" + decode_output(p.stderr, encoding)).strip()
     except subprocess.TimeoutExpired as e:
         # Timeout não deve parecer uma falha misteriosa nem deixar o usuário sem contexto.
@@ -280,7 +344,8 @@ def run(args, timeout=90, encoding=None, env=None):
     except Exception as e: return -1, f"{type(e).__name__}: {e}"
 
 # Sem isso o PowerShell escreve na página de código OEM e acentos ("João", "Conexão") chegam corrompidos.
-PS_UTF8_PREFIX = "try{[Console]::OutputEncoding=[System.Text.Encoding]::UTF8}catch{};"
+# Módulos só da pasta do Windows: a lista normal começa em Documentos do usuário, onde um programa comum pode pôr um módulo falso.
+PS_UTF8_PREFIX = "$env:PSModulePath=\"$PSHOME\\Modules\";try{[Console]::OutputEncoding=[System.Text.Encoding]::UTF8}catch{};"
 
 def ps(script, timeout=90, env=None):
     """Roda PowerShell. Valor vindo de fora (nome de arquivo, tarefa, pacote, título) vai SEMPRE em `env`
@@ -736,27 +801,30 @@ class Journal:
     def clear(self):
         self.entries=[]; self.actions=[]; self.current_action=None; self.save()
 
-def migrate_journal(log=None):
-    """6.3.1: o histórico sai da pasta do usuário (qualquer programa rodando como ele podia mudar) para a pasta protegida.
-    Na primeira vez as entradas antigas são assinadas. Roda como administrador, ao abrir. Devolve True se migrou."""
-    log = log or write_log
-    if not IS_WIN or not is_admin(): return False
-    lock_secure_dir()
-    # O antigo só some depois de migrar: se ele ainda existe, a migração não foi feita (mesmo que já haja um journal.json lá,
-    # como o que versões bem antigas deixavam em ProgramData quando abertas sem LOCALAPPDATA).
-    if not os.path.isfile(OLD_JOURNAL_FILE): return False
+def file_owner(path):
+    """SID do dono de um arquivo ou pasta, ou "" se o Windows não deixou ler."""
+    adv = ctypes.WinDLL("advapi32"); k32 = ctypes.WinDLL("kernel32"); k32.LocalFree.argtypes = [ctypes.c_void_p]
+    adv.GetNamedSecurityInfoW.argtypes = [ctypes.c_wchar_p, ctypes.c_int, wintypes.DWORD] + [ctypes.c_void_p] * 5
+    adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    sid, desc, text = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    if adv.GetNamedSecurityInfoW(path, 1, 1, ctypes.byref(sid), None, None, None, ctypes.byref(desc)) != 0: return ""   # SE_FILE_OBJECT, OWNER
     try:
-        if os.path.isfile(JOURNAL_FILE): os.replace(JOURNAL_FILE, JOURNAL_FILE + f".antigo-{datetime.now():%Y%m%d-%H%M%S}")
-        key = os.path.join(SECURE_DIR, "journal.key")
-        if os.path.isfile(key): os.remove(key)   # chave nova, criada por este processo de administrador
-        JOURNAL._key = None
-        shutil.copy2(OLD_JOURNAL_FILE, JOURNAL_FILE)
-        JOURNAL.load(); JOURNAL.sign_all(); lock_secure_dir()
-        os.replace(OLD_JOURNAL_FILE, OLD_JOURNAL_FILE + ".migrado")
-    except OSError as ex:
-        log(f"histórico: não deu para mover para {SECURE_DIR}: {ex}"); return False
-    log(f"histórico movido para {SECURE_DIR} e assinado ({len(JOURNAL.entries)} entradas)")
-    return True
+        if not adv.ConvertSidToStringSidW(sid, ctypes.byref(text)): return ""
+        try: return ctypes.wstring_at(text.value)
+        finally: k32.LocalFree(text)
+    finally: k32.LocalFree(desc)
+
+def protect_journal(log=None):
+    """Ao abrir, como administrador: tranca a pasta do histórico. Se quem a criou não foi um administrador (um programa comum pode
+    criá-la antes da primeira vez, já com uma chave que ele conhece) ou se ela é um link, o que está nela não é usado: vai para o lado."""
+    log = log or write_log
+    if not IS_WIN or not is_admin(): return
+    if os.path.lexists(SECURE_DIR) and (_is_link(SECURE_DIR) or "*" + file_owner(SECURE_DIR) not in (_ADMINS, _SYSTEM)):
+        aside = SECURE_DIR + f".suspeito-{datetime.now():%Y%m%d-%H%M%S}"
+        log(f"segurança: {SECURE_DIR} não foi criada por um administrador; o conteúdo não será usado (guardado em {aside})")
+        os.rename(SECURE_DIR, aside)   # se nem isso der, o erro impede de abrir: melhor que confiar no conteúdo
+        JOURNAL._key = None; JOURNAL.load()
+    lock_secure_dir()
 
 JOURNAL = Journal()
 

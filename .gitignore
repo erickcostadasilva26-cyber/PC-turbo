@@ -18,6 +18,7 @@ gerar_exe_log.txt
 
 # Arquivos de trabalho locais (prints, testes de tela, versões antigas)
 Claude outputs/
+screencapture-*.png
 _antigo/
 
 # Segredos: chaves e senhas nunca vão para o GitHub
@@ -27,3 +28,4 @@ _antigo/
 *.key
 *.pfx
 *.p12
+chave-privada*

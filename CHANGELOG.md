@@ -1,5 +1,17 @@
 # O que mudou no PC Turbo
 
+## 6.6.1 — dezembro de 2026
+
+**Segurança**
+- Limpeza: pasta trocada por um link não leva mais a limpeza para outro lugar do PC.
+- Histórico de desfazer: só vale o que o próprio PC Turbo gravou. Um histórico deixado por outro programa é ignorado.
+- Atualização: a versão nova precisa ter a assinatura de quem publica o PC Turbo, além do SHA-256.
+- Programas do Windows, winget e PowerShell são abertos pelo caminho completo e conferidos antes.
+- Relatórios e pastas abrem sem passar o administrador para o navegador.
+
+**Mudanças**
+- Quem atualiza direto da 6.3.0 ou mais antiga não consegue mais desfazer pelo PC Turbo o que foi mudado naquela época.
+
 ## 6.6.0 — dezembro de 2026
 
 **Novidades**

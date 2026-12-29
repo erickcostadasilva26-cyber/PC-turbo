@@ -62,7 +62,7 @@ No dependencies beyond Python's standard library.
 
 ## Updates
 
-The installed app checks for a new version when it opens and updates in one click, verifying the file's SHA-256 before replacing it. It only accepts updates from this repository's Releases. How to publish a new version is in [docs/PUBLICAR.md](docs/PUBLICAR.md) (Portuguese).
+The installed app checks for a new version when it opens and updates in one click, verifying the publisher's signature and the file's SHA-256 before replacing it. It only accepts updates from this repository's Releases. How to publish a new version is in [docs/PUBLICAR.md](docs/PUBLICAR.md) (Portuguese).
 
 ## Tests
 

@@ -4,7 +4,7 @@ Só entram pastas de cache que o programa refaz sozinho. Cookies, senhas, histó
 from .core import *  # noqa: F401,F403
 from .system import *  # noqa: F401,F403
 from .maintenance import *  # noqa: F401,F403
-import glob, stat
+import glob
 
 # Pastas de cache do Chromium. Valem para os navegadores e para os programas feitos com ele (Discord, Slack, VS Code...).
 # "Service Worker" fica de fora de propósito: guarda dados de sites que funcionam sem internet.
@@ -48,21 +48,6 @@ def cache_bases():
     roaming = os.path.join(home, "AppData", "Roaming")
     return {"local": os.getenv("LOCALAPPDATA") or os.path.join(home, "AppData", "Local"),
             "roaming": roaming if REDIRECT_SID else (os.getenv("APPDATA") or roaming)}
-
-def _is_link(path):
-    """Link simbólico ou junção. O PC Turbo roda como administrador: seguir um deles apagaria arquivos de outro lugar."""
-    try: st = os.lstat(path)
-    except OSError: return True
-    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)   # FILE_ATTRIBUTE_REPARSE_POINT
-
-def _plain_path(base, path):
-    """True se `path` está dentro de `base` e nenhuma pasta no caminho é link."""
-    base, path = os.path.normpath(base), os.path.normpath(path)
-    if _norm(base) == _norm(path) or not _within(path, base): return False
-    while _norm(path) != _norm(base):
-        if _is_link(path): return False
-        path = os.path.dirname(path)
-    return True
 
 def _files_under(folder):
     """[(tamanho, caminho)] de todos os arquivos, sem entrar em links."""
