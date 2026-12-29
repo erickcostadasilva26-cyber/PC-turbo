@@ -349,7 +349,7 @@ def active_cs2_profile():
 # --------------------------------------------------------------------------
 ONE_CLICK_LABEL = "Acelerar meu PC"
 ONE_CLICK_BUTTON_TEXT = "Acelerar meu PC"
-ONE_CLICK_UNDO_NOTE = "Os ajustes podem ser desfeitos em Restauração. Arquivos temporários apagados não voltam."
+ONE_CLICK_PROMISES = ("Você vê a lista antes", "Ajustes têm como desfazer", "Só apaga temporários: não voltam")
 # Regra de ouro: só entra aqui o que é SEGURO, REVERSÍVEL e NÃO muda o jeito de usar o PC. Ficam de fora de propósito:
 # mouse e acessibilidade (mudam o comportamento), CS2/jogo específico, rede, limpeza profunda (apagar cache de shaders
 # causa travadas nos jogos), serviços, e tudo que é "Avançado", "Risco" ou exige reiniciar.
@@ -402,6 +402,11 @@ ONE_CLICK_SHORT = {
     "fgpriority": "Janela em foco", "usbsuspend": "USB sem economia",
     "power": "Energia máxima", "unpark": "Núcleos da CPU", "cleantemp": "Arquivos temporários",
 }
+
+def task_safety(t, battery=None):
+    """Cor do ajuste: "g" melhora e é seguro; "y" pense antes; "r" atenção (de risco, ou avançado que não dá para desfazer)."""
+    if t.level == "Risco" or (t.level != "Seguro" and not t.reversible): return "r"
+    return "y" if t.level != "Seguro" or (t.id in ONE_CLICK_DESKTOP_ONLY and battery is not False) else "g"
 
 def speed_score(tasks, free_gb, startup_count):
     """Nota 0–100 de quanto o PC está otimizado. Não é promessa de FPS.

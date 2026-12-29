@@ -10,12 +10,12 @@ from .inventory import *  # noqa: F401,F403
 # Interface
 # --------------------------------------------------------------------------
 C = {
-    # Sistema de design 6.1: um destaque só (o vermelho do Acelerar e do logo) em navegação, ações e realces.
-    # Azul, verde e amarelo ficam só para dados e estados (CPU, Seguro, Atenção). Contraste AA (≥4,5:1) checado.
+    # Cor tem significado: verde melhora, azul só olha (e marca onde o usuário está), amarelo pede para pensar antes,
+    # vermelho é problema ou o que não dá para desfazer. Contraste AA (≥4,5:1) checado.
     "bg": "#0F0F23", "sidebar": "#0A0A1A", "surface": "#1E1C35", "raised": "#27273B",
     "border": "#34305A", "text": "#E2E8F0", "dim": "#94A3B8", "faint": "#8391A7",
-    "primary": "#E11D48", "secondary": "#FB7185",
-    "ember": "#E11D48", "ember_hi": "#F43F5E", "blue": "#4EA8FF", "ok": "#35C77F",
+    "primary": "#4EA8FF", "secondary": "#8CC6FF",
+    "ember": "#4EA8FF", "ember_hi": "#7CC0FF", "blue": "#4EA8FF", "ok": "#35C77F",
     "ok_hi": "#4ADE9F", "warn": "#FFC246", "risk": "#FF5F56", "detail": "#202832",
     "hero_blue": "#173B5C", "hero_blue_hi": "#2B8DCC",
     "hero_purple": "#30204D", "hero_purple_hi": "#8E67D6",
@@ -149,8 +149,8 @@ def apply_custom_appearance():
     global APP
     if CUSTOM.get("brand_name"): APP = CUSTOM["brand_name"]
     acc = CUSTOM.get("accent")
-    # "#FF7A2F" era o laranja padrão até a 5.x, gravado sem o usuário escolher; não deve apagar o design 6.0.
-    if acc and acc.upper() != "#FF7A2F":
+    # Laranja (até a 5.x) e vermelho (até a 6.6.1) eram o padrão, gravados sem o usuário escolher; não devem apagar o design novo.
+    if acc and acc.upper() not in ("#FF7A2F", "#E11D48"):
         C["ember"] = C["primary"] = acc; C["ember_hi"] = _mix_hex(acc); C["secondary"] = _mix_hex(acc, t=0.38)
 
 apply_custom_appearance()

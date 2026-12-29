@@ -27,7 +27,7 @@ def _stamp(): return datetime.now().strftime("%Y-%m-%d_%H%M")
 REPORT_CSS = """
 body{font-family:'Segoe UI',system-ui,sans-serif;color:#1d2433;background:#f6f7fb;margin:0;line-height:1.5}
 main{max-width:880px;margin:0 auto;padding:40px 28px 60px}
-h1{font-size:28px;margin:0 0 4px} h2{font-size:18px;margin:34px 0 10px;padding-bottom:6px;border-bottom:2px solid #e11d48}
+h1{font-size:28px;margin:0 0 4px} h2{font-size:18px;margin:34px 0 10px;padding-bottom:6px;border-bottom:2px solid #4ea8ff}
 .sub{color:#5b6478;margin:0 0 24px} table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden}
 td,th{padding:9px 14px;border-bottom:1px solid #eceef4;text-align:left;vertical-align:top} th{width:34%;color:#5b6478;font-weight:600}
 .ok{color:#14804a;font-weight:600}.warn{color:#a15c00;font-weight:600}.err{color:#c0262d;font-weight:600}.muted{color:#5b6478}

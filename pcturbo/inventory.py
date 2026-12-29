@@ -56,6 +56,20 @@ def startup_executable(command):
         if os.path.isfile(text[:m.end()]): return text[:m.end()]
     return ""
 
+# Só orienta a coluna da tela; quem decide é o usuário, e "Ver antes" mostra a assinatura do arquivo.
+STARTUP_KEEP = re.compile(r"securityhealth|defender|antivirus|avast|\bavg|avira|kaspersky|mcafee|norton|bitdefender|\beset|malwarebytes|realtek|\brt(hd|k)|audio|synaptics|\bsyntp|\betd|touchpad|bluetooth", re.I)
+STARTUP_OFF = re.compile(r"steam|epicgames|discord|spotify|teams|msedge|microsoftedge|chrome|firefox|brave|\bopera|vivaldi|skype|whatsapp|telegram|slack|\bzoom|adobe|acrobat|ccleaner|torrent|battle\.?net|eadesktop|"
+                         r"ubisoft|uplay|\briot|gog ?galaxy|nvidia|\bamd|radeon|\bintel|logitech|lghub|razer|corsair|itunes|notion|\bclaude|docker|overwolf", re.I)
+
+def startup_advice(item):
+    """"off" = programa conhecido que pode parar de abrir sozinho; "keep" = proteção ou peça do PC; "ask" = o usuário precisa olhar."""
+    text = f"{item.get('original', item['name'])} {ntpath.basename(startup_executable(item.get('value', '')) or '')}"
+    return "keep" if STARTUP_KEEP.search(text) else "off" if STARTUP_OFF.search(text) else "ask"
+
+def driver_needs_care(d):
+    """BIOS e firmware: a troca não pode ser interrompida."""
+    return str(d.get("cls", "")).lower() == "firmware" or bool(re.search(r"\bbios\b|firmware", f"{d.get('name', '')} {d.get('title', '')}", re.I))
+
 def startup_icon_file(command):
     """Extrai o ícone associado ao .exe usando o Windows e mantém cache PNG."""
     return icon_png_for_file(startup_executable(command))
@@ -129,7 +143,7 @@ def driver_kind(d):
 PAGE_SYNONYMS = {
     "inicio": "home começo acelerar um clique velocimetro nota",
     "painel": "dashboard visao geral resumo cpu ram memoria verificar",
-    "diagnostico": "problema erro dispositivo antivirus defender virus seguranca windows update atualizacoes relatorio suporte",
+    "diagnostico": "problema erro dispositivo antivirus defender virus seguranca windows update atualizacoes relatorio suporte reparar consertar",
     "programas": "apps aplicativos instalar desinstalar remover winget atualizar backup formatar",
     "desempenho": "otimizacoes performance acelerar rapido lento energia processador",
     "jogos": "game games fps cs2 counter strike gamer jogar",
@@ -140,7 +154,7 @@ PAGE_SYNONYMS = {
     "drivers": "driver atualizar placa de video atualizacoes windows update",
     "sistema": "windows privacidade configuracoes",
     "limpeza": "lixo temporarios espaco disco cache arquivos",
-    "restauracao": "desfazer voltar backup ponto de restauracao historico reparar consertar sfc dism corrompido",
+    "restauracao": "desfazer voltar backup ponto de restauracao historico",
 }
 
 def norm_text(s):
@@ -153,7 +167,7 @@ def build_search_items(tasks, services):
     labels = {k: label for k, _, label in GROUPS}
     items = [{"kind": "page", "key": k, "title": label, "where": "Tela", "icon": k, "words": PAGE_SYNONYMS.get(k, "")}
              for k, _, label in GROUPS]
-    items.append({"kind": "page", "key": "restauracao", "title": "Reparar o Windows", "where": "Restauração", "icon": "ferramentas",
+    items.append({"kind": "page", "key": "diagnostico", "title": "Reparar o Windows", "where": "Diagnóstico", "icon": "ferramentas",
                   "words": "sfc dism corrompido consertar arquivos do sistema travando"})
     items.append({"kind": "page", "key": "sistema", "title": "Saúde dos discos", "where": "Sistema", "icon": "disco",
                   "words": "ssd hd hdd nvme disco temperatura desgaste vida util smart falha"})
@@ -173,7 +187,7 @@ def build_search_items(tasks, services):
             ("diagnostico", "Bluetooth que não conecta", "Diagnóstico", "bluetooth", "bluetooth fone mouse controle parear conectar conserto consertar"),
             ("diagnostico", "Microsoft Store que não abre", "Diagnóstico", "loja", "loja store wsreset aplicativo download conserto consertar"),
             ("diagnostico", "Windows Update travado", "Diagnóstico", "atualizar", "windows update atualizacao travada parada erro 0x8 conserto consertar"),
-            ("gpu", "Imagem travada ou com falhas", "Placa de vídeo", "gpu", "reiniciar driver de video tela piscando preta travada artefato"),
+            ("diagnostico", "Imagem travada ou com falhas", "Diagnóstico", "gpu", "reiniciar driver de video tela piscando preta travada artefato"),
             ("gpu", "Cache de sombreadores", "Placa de vídeo", "limpeza", "shader shaders cache jogo travando limpar"),
             ("diagnostico", "Impressão travada", "Diagnóstico", "impressora", "impressora fila travada imprimir spooler documento preso"),
             ("sistema", "Saúde da bateria", "Sistema", "bateria", "bateria notebook carga autonomia ciclos desgaste capacidade"),

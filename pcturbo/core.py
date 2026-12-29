@@ -37,7 +37,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.6.1"
+VERSION = "6.6.2"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -209,36 +209,6 @@ def memory_status():
     except Exception:
         return None
 
-def trim_current_process_working_set():
-    """Libera páginas do próprio PC Turbo que o Windows pode recriar quando necessário.
-
-    Não força outros processos a descartarem memória: isso pode causar recargas e
-    criar uma falsa sensação de "RAM liberada".
-    """
-    if not IS_WIN:
-        return True
-    try:
-        handle = ctypes.windll.kernel32.GetCurrentProcess()
-        psapi = ctypes.windll.psapi
-        psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
-        psapi.EmptyWorkingSet.restype = wintypes.BOOL
-        return bool(psapi.EmptyWorkingSet(handle))
-    except Exception:
-        return False
-
-def release_ram_memory():
-    """Executa uma limpeza segura da memória de trabalho do PC Turbo e mede o efeito."""
-    import gc
-    before = memory_status()
-    gc.collect()
-    trimmed = trim_current_process_working_set()
-    time.sleep(0.20)
-    after = memory_status()
-    delta = 0
-    if before and after:
-        delta = max(0, int(after["available_mb"]) - int(before["available_mb"]))
-    return {"trimmed": bool(trimmed), "before": before, "after": after, "freed_mb": delta}
-
 DATA_DIR = os.path.join(
     os.getenv("LOCALAPPDATA") or os.getenv("PROGRAMDATA") or tempfile.gettempdir(),
     "PC Turbo",
@@ -353,14 +323,6 @@ def ps(script, timeout=90, env=None):
     aspas tipográficas (‘ ’) como delimitador, e escapar só o apóstrofo comum deixa passar injeção."""
     return run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
                 PS_UTF8_PREFIX + script], timeout, encoding="utf-8", env=env)
-
-def ps_first_line(script, fallback="Não identificado"):
-    code, out = ps(script)
-    if code != 0 or not out: return fallback
-    for line in out.splitlines():
-        line = line.strip()
-        if line: return line
-    return fallback
 
 HIVES = {}
 if IS_WIN:
@@ -745,7 +707,10 @@ class Journal:
         entries=self.action_entries(action_id)
         if not entries:
             action['status']='restored'; self.save(); return True,'A execução não possuía alterações reversíveis.'
-        restored=failed=0
+        restored=failed=0; notes=[]; console=log
+        def log(line):   # guarda o motivo de cada falha, para a tela Restauração explicar depois
+            console(line)
+            if line.startswith(("bloqueado","falhou","ignorado")): notes.append(line)
         action_index=next((i for i,a in enumerate(self.actions) if a.get('id')==action_id),len(self.actions))
         later_active_ids={a.get('id') for a in self.actions[action_index+1:] if a.get('status') not in ('restored',)}
         for e in reversed(entries):
@@ -758,6 +723,7 @@ class Journal:
                 else: failed+=1
             except Exception as ex:
                 failed+=1; log(f"falhou      {e.get('key')}: {ex}")
+        action['undo_failures']=notes if failed else []
         action['status']='restored' if failed==0 else 'partially_restored'; action['restored_at']=datetime.now().isoformat(timespec='seconds'); self.save()
         if failed: return False,f'{restored} alterações restauradas; {failed} falharam.'
         return True,f'{restored} alterações desta execução foram restauradas.'
@@ -827,6 +793,72 @@ def protect_journal(log=None):
     lock_secure_dir()
 
 JOURNAL = Journal()
+
+# (texto que aparece no erro, o que aconteceu, o que fazer). Vale a primeira que bater.
+FAILURE_REASONS = (
+    (r"alteração posterior ainda ativa", "Uma execução mais nova mexeu na mesma configuração. Desfazer esta antes daria um valor errado.",
+     "Restaure primeiro a execução mais nova que mexeu nisso e depois volte nesta."),
+    (r"alterado fora do PC Turbo", "O registro desta mudança não tem a assinatura do PC Turbo, então ele não usou o valor guardado. Nada foi gravado.",
+     "Se precisar voltar, use um ponto de restauração do Windows."),
+    (r"ponto de restauração|não criou o ponto", "O Windows não criou o ponto de restauração, e por isso nada foi alterado.",
+     "Procure \"Criar ponto de restauração\" no menu Iniciar e veja se a proteção do disco C: está ligada. O Windows também costuma recusar um segundo ponto em menos de 24 horas."),
+    (r"validação (do SysMain )?não confirmou", "O PC Turbo fez a mudança, mas ao conferir logo depois o Windows ainda mostrava o valor antigo.",
+     "Reinicie o PC e veja se o ajuste aparece como Aplicado. Se não aparecer, outro programa ou uma regra da empresa está voltando o valor."),
+    (r"gravar o histórico de desfazer", "Não deu para guardar o valor de antes. Sem ele não haveria como desfazer, então nada foi alterado.",
+     "Veja se o disco C: tem espaço livre e tente de novo."),
+    (r"como administrador|acesso negado|access is denied|WinError 5\b|requer elevação", "O Windows negou o acesso.",
+     "Abra o PC Turbo como administrador e tente de novo. Se já estava, um antivírus ou uma regra da empresa está protegendo essa configuração."),
+    (r"tempo limite excedido", "O Windows demorou demais para responder, e o PC Turbo parou de esperar.", "Feche programas pesados ou reinicie o PC, e tente de novo."),
+    (r"counter-strike 2 não foi encontrado", "O Counter-Strike 2 não está instalado neste PC, ou está numa pasta que o PC Turbo não achou.", "Instale o jogo pela Steam e tente de novo."),
+    (r"plano|turbo boost|powercfg", "O Windows não aceitou a mudança no plano de energia. Alguns notebooks e PCs de empresa só liberam o plano do fabricante.",
+     "Reinicie o PC e tente de novo. Se repetir, este PC não aceita esse ajuste, e isso não causa problema."),
+    (r"comando não encontrado", "Este Windows não tem o programa que faz essa mudança.", "Atualize o Windows e tente de novo. Se repetir, o ajuste não serve para esta edição do Windows."),
+    (r"falh|não pude|não foi possível|não permitiu", "O Windows não deixou gravar uma ou mais configurações.",
+     "Reinicie o PC e tente de novo. Se repetir, um antivírus ou uma regra da empresa pode estar protegendo essa configuração."),
+)
+
+def explain_failure(text):
+    """(o que aconteceu, o que fazer) em português simples, a partir da mensagem de erro."""
+    for pattern, why, fix in FAILURE_REASONS:
+        if re.search(pattern, str(text or ""), re.I): return why, fix
+    return "O Windows devolveu um erro que o PC Turbo não reconhece.", "Reinicie o PC e tente de novo. Se repetir, gere o pacote de suporte em Diagnóstico e envie para quem ajuda você."
+
+def log_failures(start, end, text=None):
+    """Linhas de falha do pc_turbo.log entre dois momentos: é onde está o motivo das execuções de antes da 6.6.2."""
+    if text is None:
+        try:
+            with open(LOG_FILE, encoding="utf-8", errors="replace") as f: text = f.read()
+        except OSError: return []
+    out = []
+    for when, line in re.findall(r"^\[(\d\d/\d\d/\d{4} \d\d:\d\d:\d\d)\] (.*)$", text, re.M):
+        try: at = datetime.strptime(when, "%d/%m/%Y %H:%M:%S")
+        except ValueError: continue
+        if start <= at <= end and re.match(r"falh|erro|bloqueado", line, re.I): out.append(line.strip())
+    return out[:40]
+
+def action_failures(action, actions=(), log_text=None):
+    """O que não deu certo numa execução do histórico: [{title, why, fix, details}]. Lista vazia = nada falhou."""
+    status = action.get("status")
+    if status == "interrupted":
+        return [{"title": "Execução interrompida", "why": "O PC Turbo foi fechado ou o PC desligou no meio, antes de terminar.",
+                 "fix": "Restaure esta execução para voltar o que chegou a mudar, ou aplique o ajuste de novo.", "details": []}]
+    if status == "partially_restored":
+        notes = action.get("undo_failures") or []; why, fix = explain_failure("\n".join(notes) or "falhou")
+        return [{"title": "Parte não foi desfeita", "why": why, "fix": fix, "details": notes}]
+    if status not in ("failed", "partial"): return []
+    saved = action.get("failures")
+    if saved: return [{"title": f.get("title", ""), **dict(zip(("why", "fix"), explain_failure(f.get("msg")))), "details": [ln for ln in str(f.get("msg") or "").splitlines() if ln.strip()] + list(f.get("log") or [])} for f in saved]
+    summary = str(action.get("summary") or ""); details = []
+    try:
+        start = datetime.fromisoformat(str(action.get("at"))); later = [str(a.get("at")) for a in actions if str(a.get("at")) > str(action.get("at"))]
+        end = datetime.fromtimestamp(start.timestamp() + 900)
+        details = log_failures(start, min([end] + [datetime.fromisoformat(x) for x in later]), log_text)
+    except ValueError: pass
+    names = re.findall(r"^• (.+)$", summary, re.M); reason = "\n".join(details) if names else summary + "\n" + "\n".join(details)
+    if names and not any(re.search(r"HK|serviço|:", d) for d in details):   # grupo antigo: só o nome do ajuste ficou guardado
+        why, fix = "Esta execução é de uma versão que ainda não guardava o motivo da falha.", "Aplique o ajuste de novo. Se falhar outra vez, o motivo certo aparece aqui."
+    else: why, fix = explain_failure(reason)
+    return [{"title": ", ".join(names) or action.get("label", "Execução"), "why": why, "fix": fix, "details": ([] if names else [ln for ln in summary.splitlines() if ln.strip()]) + details}]
 
 class Favorites:
     def __init__(self):

@@ -99,6 +99,35 @@ def _lerp_color(c1, c2, t):
     a, b = _hex_rgb(c1), _hex_rgb(c2)
     return _rgb_hex(tuple(a[i] + (b[i] - a[i]) * t for i in range(3)))
 
+def score_level(score):
+    """(palavra, cor) da nota. 90 é a mesma marca do "Seu PC está no máximo"."""
+    return ("Ótimo", C["ok"]) if score >= 90 else ("Bom", C["ok"]) if score >= 70 else ("Regular", C["warn"]) if score >= 50 else ("Precisa de atenção", C["risk"])
+
+class Ring:
+    """Anel de progresso com borda lisa. O arco do Canvas do Tk sai serrilhado, então a imagem é calculada ponto a ponto."""
+    def __init__(self, size, r, w, bg, track):
+        rgb = lambda c: _hex_rgb(theme_color(c, THEME, HC_COLORS))   # imagem não passa pela tradução do alto contraste
+        self.rgb, self.size, self.r, self.w, half = rgb, size, r, w, w / 2 + 0.5
+        b, t = rgb(bg), rgb(track); self.base = bytearray(bytes(int(x) for x in b) * (size * size)); self.points = []
+        for y in range(size):
+            for x in range(size):
+                dx, dy = x + 0.5 - size / 2, y + 0.5 - size / 2; cover = min(1.0, half - abs(math.hypot(dx, dy) - r))
+                if cover <= 0: continue
+                at = (y * size + x) * 3
+                for k in range(3): self.base[at + k] = int(b[k] + (t[k] - b[k]) * cover)
+                self.points.append((at, dx, dy, cover, math.atan2(dx, -dy) / (2 * math.pi) * 100 % 100))   # posição de 0 a 100, a partir do topo
+    def draw(self, value, color):
+        """PPM do anel preenchido até `value` (0 a 100), com as duas pontas redondas."""
+        out = bytearray(self.base); c = self.rgb(color); half = self.w / 2 + 0.5; tip = self.w / self.r * 10
+        end = 2 * math.pi * value / 100; ex, ey = self.r * math.sin(end), -self.r * math.cos(end)
+        for at, dx, dy, cover, pos in self.points if value > 0 else ():
+            if pos > value:
+                if value + tip < pos < 100 - tip: continue
+                cover = min(cover, max(half - math.hypot(dx - ex, dy - ey), half - math.hypot(dx, dy + self.r)))
+                if cover <= 0: continue
+            for k in range(3): out[at + k] = int(out[at + k] + (c[k] - out[at + k]) * cover)
+        return b"P6 %d %d 255\n" % (self.size, self.size) + bytes(out)
+
 class Card(tk.Frame):
     def __init__(self, parent, bg=C["surface"], border=C["border"], hover_border=None, radius=14, pad=18, outer_bg=None):
         outer_bg = outer_bg if outer_bg is not None else _bg_of(parent)
@@ -333,34 +362,6 @@ class Spinner(tk.Canvas):
             except Exception:
                 pass
             self._job = None
-
-class Gauge(tk.Canvas):
-    def __init__(self, parent, size=120, bg=C["raised"], font="Segoe UI"):
-        super().__init__(parent, width=size, height=size, bg=bg, highlightthickness=0, bd=0)
-        self.size = size
-        pad = 12
-        disco = asset_img(f"medidor_disco_{size}.png")   # disco em relevo com o trilho; sem ele, o trilho liso
-        if disco: self.create_image(size / 2, size / 2, image=disco)
-        else: self.create_arc(pad, pad, size - pad, size - pad, start=215, extent=-250, style="arc", outline=C["border"], width=10)
-        self.arc = self.create_arc(pad, pad, size - pad, size - pad, start=215, extent=0, style="arc", outline=C["ember"], width=10)
-        self.value_text = self.create_text(size / 2, size / 2 - 4, text="0", fill=C["text"], font=(font, 24, "bold"))
-        self.sub_text = self.create_text(size / 2, size / 2 + 18, text="otimizado", fill=C["dim"], font=(font, 8))
-        self.current = 0
-    def set(self, percent, label="otimizado"):
-        target = max(0, min(100, int(percent)))
-        color = C["risk"] if target < 34 else (C["warn"] if target < 67 else C["ok"])
-        self.itemconfig(self.sub_text, text=label)
-        self._animate(target, color)
-    def _animate(self, target, color):
-        try:
-            if self.current == target: return
-            step = 1 if target > self.current else -1
-            self.current += step
-            self.itemconfig(self.arc, extent=-250 * self.current / 100, outline=color)
-            self.itemconfig(self.value_text, text=f"{self.current}", fill=color)
-            self.after(8, lambda: self._animate(target, color))
-        except tk.TclError:
-            pass
 
 class Tooltip:
     """Balão de ajuda simples: passa o mouse sobre o widget para ver uma explicação

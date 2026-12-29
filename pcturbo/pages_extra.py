@@ -214,62 +214,79 @@ class MaintenancePages:
 
     # ================================================================ Diagnóstico
     def page_diagnostico(self):
-        self.header("Diagnóstico", "Veja o que está errado antes de mexer: dispositivos, proteção, atualizações do Windows e um relatório para guardar.")
-        body = self.page.body
-        wu = getattr(self, "wu_result", None)
-        self.section_grid([(self._build_devices_section, False), (self._build_defender_section, False),
-                           (self._build_wu_section, bool(wu and wu.get("items"))), (self._build_report_section, False)])
-        tk.Label(body, text="Consertos rápidos", bg=C["bg"], fg=C["text"], font=(self.font, 14, "bold")).pack(anchor="w", padx=34, pady=(16, 2))
-        sub = tk.Label(body, text="Quando algo parou de funcionar. Cada um explica o que vai fazer e pergunta antes.", bg=C["bg"], fg=C["dim"], font=(self.font, 9), justify="left")
-        sub.pack(anchor="w", padx=34); self.fluid_wrap(sub, body, margin=70)
-        self.section_grid([(lambda cell, k=k: self._build_quick_fix(cell, k), False) for k in QUICK_FIXES] + [(self._build_print_section, False)])
-        tk.Frame(body, bg=C["bg"], height=24).pack()
+        self.header("Diagnóstico", "Procura problemas no Windows e conserta o que parou de funcionar.")
+        dev, d, pr, wu = (getattr(self, k, None) for k in ("devices_result", "defender_result", "print_result", "wu_result"))
+        reading = any(r is None or self._flag(f) for r, f in ((dev, "devices"), (d, "defender"), (pr, "print")))
+        bad, good = [], []   # bad: (nome, texto, botão ou None)
+        dv_busy = self._flag("defender_scan") or self._flag("defender_sig")
+        renew = ("Atualizando…" if self._flag("defender_sig") else "Atualizar definições", self.defender_signatures, dv_busy)
+        if d:
+            kind, title, note = defender_verdict(d)
+            if kind == "ok": good.append((title, note, [self._done_label("✓ Protegido"), self._act("Atualizando…" if self._flag("defender_sig") else "Atualizar", "ghost", *renew[1:])]))
+            else: bad.append((title, note, (renew[0], "go", *renew[1:]) if d.get("realtime") else None))
+        if dev and dev["ok"]:
+            for x in dev["items"]:
+                if x["kind"] == "disabled": good.append((x["name"], "Alguém desativou este dispositivo. Se foi você, está certo.", [self._done_label("Desativado", C["dim"])]))
+                else: bad.append((x["name"], f"{x['why']}. {x['tip']} (código {x['code']}).", ("Procurar driver", "danger", lambda: self.show("drivers"), False) if x["kind"] == "driver" else None))
+            if not dev["items"]: good.append(("Dispositivos", "Nenhuma peça com erro.", [self._done_label("✓ Certo")]))
+        elif dev: good.append(("Dispositivos", "O Windows não respondeu. Use Verificar de novo.", [self._done_label("Sem leitura", C["dim"])]))
+        off = bool(pr and pr.get("start") == "Disabled"); fixing = self._flag("printfix")
+        if off: good.append(("Impressoras", "A fila de impressão está desligada. Para voltar a imprimir, desfaça \"Desligar a fila de impressão\" em Restauração.", [self._done_label("Desligada", C["dim"])]))
+        elif pr and not pr["ok"]: good.append(("Impressoras", "Não deu para ler a fila de impressão.", [self._done_label("Sem leitura", C["dim"])]))
+        elif pr:
+            for x in pr["printers"]:
+                if x["stuck"]: bad.append((x["name"], f"Impressão travada, com {_count(x['jobs'], 'documento', 'documentos')} na fila.", ("Destravando…" if fixing else "Destravar", "danger", self.fix_print, fixing)))
+            free = sum(not x["stuck"] for x in pr["printers"])
+            if free: good.append(("Impressoras", f"{_count(free, 'impressora', 'impressoras')} sem nada travado.", [self._done_label("✓ Livre")]))
+        if wu and wu.get("ok") and not wu["items"]: good.append(("Atualizações do Windows", "O Windows está em dia.", [self._done_label("✓ Em dia")]))
+        again = ("Verificar de novo", "info", lambda: (self.check_devices(), self.check_defender(), self.check_print()))
+        if bad: self._band("r", f"{_count(len(bad), 'problema encontrado', 'problemas encontrados')}", "; ".join(b[0] for b in bad), bad[0][2][:3] if len(bad) == 1 and bad[0][2] else again)
+        elif reading: self._band("b", "Verificando seu PC…", "Leva alguns segundos. Nada é alterado.")
+        else: self._band("g", "Nenhum problema encontrado", "Dispositivos, proteção contra vírus e impressão conferidos agora.", again)
+        self._lanes([(1, [("r", "Precisa de você", "Comece por aqui.", [(n, t, [self._act(*b)] if b else []) for n, t, b in bad]),
+                          ("g", "Está tudo bem", "Nada para fazer.", good), ("b", "Procurar e guardar", "Não muda nada no PC.", self._look_rows(wu))]),
+                     (1, [("y", "Consertos", "Use quando algo parar. Cada um explica o que vai fazer e pergunta antes.", self._fix_rows(off))])])
+        if self._flag("wu") or self._flag("wu_install") or getattr(self, "wu_install_result", None) or (wu and wu.get("items")): self.section_grid([(self._build_wu_section, True)])
+        tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
         # leituras rápidas e que não mudam nada já começam ao abrir a tela, logo depois da animação de entrada (0,3 s)
-        if getattr(self, "devices_result", None) is None and not self._flag("devices"): self.root.after(360, self.check_devices)
-        if getattr(self, "defender_result", None) is None and not self._flag("defender"): self.root.after(380, self.check_defender)
-        if getattr(self, "print_result", None) is None and not self._flag("print"): self.root.after(400, self.check_print)
+        if dev is None and not self._flag("devices"): self.root.after(360, self.check_devices)
+        if d is None and not self._flag("defender"): self.root.after(380, self.check_defender)
+        if pr is None and not self._flag("print"): self.root.after(400, self.check_print)
+
+    def _look_rows(self, wu):
+        """Linhas do Diagnóstico que só leem ou juntam informação."""
+        busy = self._flag("wu") or self._flag("wu_install"); scan = self._flag("defender_scan"); last = getattr(self, "defender_scan_result", None); rep = self._flag("report") or self._flag("support")
+        n = len(wu["items"]) if wu and wu.get("ok") else 0
+        wu_text = f"{_count(n, 'encontrada', 'encontradas')}: escolha na lista abaixo." if n else "O Windows Update não respondeu. Confira a internet." if wu and not wu.get("ok") else "Correções de segurança e melhorias do próprio Windows."
+        rows = [("Atualizações do Windows", wu_text, [self._act("Procurando…" if self._flag("wu") else "Procurar", "info", self.check_wu, busy)]),
+                ("Procurar vírus", "De 5 a 30 minutos, com o Microsoft Defender. Dá para usar o PC." if scan or not last else last[0], [self._act("Verificando…" if scan else "Verificação rápida", "info", self.defender_scan, scan or self._flag("defender_sig"))]),
+                ("Relatório do PC", "O estado do PC num arquivo, em Documentos\\PC Turbo. Antes de mandar, confira se não há nada pessoal.", [self._act("Gerando…" if self._flag("report") else "Gerar", "info", self.make_report, rep)]),
+                ("Pacote de suporte", "O relatório mais os registros do PC Turbo, para quem vai ajudar você.", [self._act("Montando…" if self._flag("support") else "Montar", "info", self.make_support_pack, rep)]),
+                ("Gerenciador de Dispositivos", "A lista de peças do próprio Windows.", [self._act("Abrir", "info", lambda: subprocess.Popen([tool_path("mmc"), os.path.join(SYSTEM_DIR, "devmgmt.msc")]) if IS_WIN else None)])]
+        report = SETTINGS.get("last_report")
+        if report and os.path.isfile(report): rows[2][2].insert(0, self._act("Abrir último", "ghost", lambda: open_in_explorer(report)))
+        return rows
+
+    def _fix_rows(self, print_off):
+        """Consertos do Diagnóstico. O resultado do último fica embaixo da descrição."""
+        rows = []
+        for key, f in QUICK_FIXES.items():
+            busy = self._flag("fix_" + key); last = getattr(self, "quick_fix_results", {}).get(key)
+            rows.append((f["title"], f["desc"] + (f"\nÚltimo resultado: {last[0]}" if last else ""), [self._act("Consertando…" if busy else "Consertar", "caution", lambda key=key: self.quick_fix(key), busy)]))
+        busy = self._flag("printfix"); last = getattr(self, "printfix_result", None)
+        rows.append(("Impressão travada", "Apaga os documentos presos na fila e liga a impressão de novo. Eles precisam ser mandados outra vez." + (f"\nÚltimo resultado: {last[0]}" if last else ""),
+                     [self._act("Destravando…" if busy else "Destravar", "caution", self.fix_print, busy or print_off)]))
+        last = SETTINGS.get("last_repair") if isinstance(SETTINGS.get("last_repair"), dict) else None
+        rows.append(("Reparar o Windows", "Procura arquivos do sistema corrompidos e troca por cópias boas. Leva de 15 a 60 minutos." + (f"\nÚltimo resultado: {last.get('title', '')}" if last else ""),
+                     [self._act("Reparar", "caution", self.run_windows_repair)]))
+        return rows
 
     def check_devices(self):
         self._run_bg("devices", "diagnostico", read_problem_devices, lambda r, e: setattr(self, "devices_result", r or {"ok": False, "items": []}))
 
-    def _build_devices_section(self, parent):
-        box, actions = self._section(parent, "drivers", "#1B3350", C["blue"], "Dispositivos com problema",
-                                     "Drivers e peças que o Windows marcou com erro no Gerenciador de Dispositivos. Só lê.", pady=(16, 8))
-        busy = self._flag("devices"); res = getattr(self, "devices_result", None)
-        self.btn(actions, "Lendo…" if busy else "Verificar de novo", "info", self.check_devices, big=True, disabled=busy).pack(side="left", padx=(0, 12))
-        self.btn(actions, "Gerenciador de Dispositivos", "info", lambda: subprocess.Popen([tool_path("mmc"), os.path.join(SYSTEM_DIR, "devmgmt.msc")]) if IS_WIN else None, big=True).pack(side="left")
-        if busy: self._skeleton(box); return
-        if res is None: return
-        if not res["ok"]: self._note(box, "O Windows não respondeu. Tente de novo.", C["warn"]); return
-        if not res["items"]: self._note(box, "Nenhum dispositivo com erro.", C["ok"], bold=True); return
-        for d in res["items"]:
-            pill, kind = {"driver": ("Com erro", "err"), "reboot": ("Reiniciar", "warn"), "disabled": ("Desativado", "info")}[d["kind"]]
-            btn = ("Procurar driver", "details", lambda: self.show("drivers")) if d["kind"] == "driver" else None
-            self._row(box, d["name"], [(d["why"], C["dim"]), (f"{d['tip']} (código {d['code']})", None)], pill, kind, btn)
-
     # ---------------------------------------------------------------- Defender
     def check_defender(self):
         self._run_bg("defender", "diagnostico", read_defender, lambda r, e: setattr(self, "defender_result", r or {"ok": False}))
-
-    def _build_defender_section(self, parent):
-        box, actions = self._section(parent, "escudo", "#123528", C["ok"], "Proteção contra vírus",
-                                     "Estado do Microsoft Defender, que já vem no Windows. Com outro antivírus ativo, ele fica de lado e isso é normal.")
-        busy = self._flag("defender") or self._flag("defender_scan") or self._flag("defender_sig"); d = getattr(self, "defender_result", None)
-        scan_running = self._flag("defender_scan")
-        self.btn(actions, "Verificando…" if scan_running else "Verificação rápida", "info", self.defender_scan, big=True, disabled=busy).pack(side="left", padx=(0, 12))
-        self.btn(actions, "Atualizando…" if self._flag("defender_sig") else "Atualizar definições", "info", self.defender_signatures, big=True, disabled=busy).pack(side="left")
-        if scan_running: self._note(box, "A verificação rápida leva de 5 a 30 minutos. Dá para usar o PC enquanto isso.")
-        if self._flag("defender"): self._skeleton(box, 1); return
-        if d is None: return
-        kind, title, note = defender_verdict(d)
-        lines = [(note, C["dim"])]
-        extra = []
-        if isinstance(d.get("sig_age"), int): extra.append(f"definições com {d['sig_age']} {'dia' if d['sig_age'] == 1 else 'dias'}")
-        if isinstance(d.get("quick_age"), int) and d["quick_age"] < 10000: extra.append(f"última verificação rápida há {d['quick_age']} {'dia' if d['quick_age'] == 1 else 'dias'}")
-        if extra: lines.append((" · ".join(extra).capitalize(), None))
-        last = getattr(self, "defender_scan_result", None)
-        if last: lines.append(last)
-        self._row(box, title, lines, {"ok": "Protegido", "warn": "Atenção", "err": "Desprotegido"}[kind], kind)
 
     def defender_signatures(self):
         if self._need_admin(): return
@@ -338,14 +355,6 @@ class MaintenancePages:
         self._run_bg("wu_install", "diagnostico", lambda: install_windows_updates([it["title"] for it in items], self.console), done)
 
     # ---------------------------------------------------------------- Consertos rápidos
-    def _build_quick_fix(self, parent, key):
-        f = QUICK_FIXES[key]; fill, color = f["chip"]; busy = self._flag("fix_" + key)
-        box, actions = self._section(parent, f["icon"], fill, C[color], f["title"], f["desc"])
-        self.btn(actions, "Consertando…" if busy else f["button"], "apply", lambda: self.quick_fix(key), big=True, disabled=busy).pack(side="left")
-        if busy: self._skeleton(box, 1); return
-        last = getattr(self, "quick_fix_results", {}).get(key)
-        if last: self._note(box, last[0], C[last[1]], bold=True)
-
     def quick_fix(self, key):
         if self._flag("fix_" + key) or self._need_admin(): return
         f = QUICK_FIXES[key]; results = self.__dict__.setdefault("quick_fix_results", {})
@@ -362,56 +371,28 @@ class MaintenancePages:
 
     # ================================================================ Placa de vídeo
     def page_gpu(self):
-        self.header("Placa de vídeo", "Ajustes para a marca da sua placa. O driver, as cores e o painel continuam como estão, e cada ajuste tem Reverter.")
-        body = self.page.body
-        self.section_grid([(self._build_gpu_section, False), (self._build_shader_section, False), (lambda cell: self._build_quick_fix(cell, "video"), False)])
+        self.header("Placa de vídeo", "Ajustes para a marca da sua placa.")
+        r = getattr(self, "gpu_result", None); items = r["items"] if r else []; safe = "O driver, as cores e o painel da placa não são alterados."
+        if self._flag("gpuinfo") or r is None: self._band("b", "Lendo sua placa de vídeo…", safe)
+        elif not items: self._band("b", "O Windows não respondeu", "Não deu para ler o modelo da placa. Tente de novo.", ("Verificar de novo", "info", self.check_gpus))
+        else:
+            driver = " ".join(f"Driver {g.get('version') or '—'}" + (f", de {g['date']}." if g.get("date") else ".") for g in items)
+            self._band("g", " e ".join(g["name"] for g in items), f"{driver} {safe}", ("Procurar driver novo", "info", lambda: self.show("drivers")))
         tasks = [t for t in self.tasks if t.group == "gpu"]
         absent = [t for t in tasks if t.checked and t.state is None]   # lido e sem nada para mudar: outra marca, sem suporte ou não instalado
-        visible, hidden = self._split_by_mode([t for t in tasks if t not in absent] + [t for t in self.tasks if t.id == "mmcss"])
-        sel = self.__dict__.setdefault("_gpu_sel", set()); sel &= {t.id for t in visible}
-        marked = [t for t in visible if t.id in sel]
-        todo = [t for t in marked if t.state is not True]; done = [t for t in marked if t.state is True and self._revert_entries(t)]
-        tk.Label(body, text="Ajustes", bg=C["bg"], fg=C["text"], font=(self.font, 14, "bold")).pack(anchor="w", padx=34, pady=(16, 2))
-        sub = tk.Label(body, text="Aplique um por um, ou marque vários e use os botões abaixo.", bg=C["bg"], fg=C["dim"], font=(self.font, 9), justify="left")
-        sub.pack(anchor="w", padx=34); self.fluid_wrap(sub, body, margin=76)
-        bar = tk.Frame(body, bg=C["bg"]); bar.pack(fill="x", padx=34, pady=(10, 0))
-        self.btn(bar, f"Aplicar marcados ({len(todo)})", "go", lambda: (self.run_tasks(todo), self.busy and sel.clear()), big=True, disabled=not todo).pack(side="left")
-        self.btn(bar, f"Reverter marcados ({len(done)})", "danger_ghost", lambda: (self.revert_tasks(done), self.busy and sel.clear()), big=True, disabled=not done).pack(side="left")
-        everything = len(marked) == len(visible)
-        self.btn(bar, "Desmarcar todos" if everything else "Marcar todos", "tertiary",
-                 lambda: (sel.clear() if everything else sel.update(t.id for t in visible), self._rerender("gpu")), big=True).pack(side="left")
-        self.flow_row(bar, bar)
-        self.section_grid([(lambda cell, t=t: self.task_card(cell, t, select=sel), False) for t in visible])
+        visible, hidden = self._split_by_mode([t for t in tasks if t not in absent])
+        busy = self._flag("shaders"); last = getattr(self, "shader_result", None)
+        self._task_lanes(visible, extra={"y": [("Cache de sombreadores", "Para jogo que trava ou mostra defeito depois de trocar o driver. O jogo refaz, mas pode engasgar na primeira vez." + (f"\nÚltimo resultado: {last[0]}" if last else ""),
+                                                [self._act("Limpando…" if busy else "Limpar", "caution", self.clean_shaders, busy)])]})
         if absent:
-            n = tk.Label(body, text=f"Não servem para este PC: {', '.join(t.title for t in absent)}.", bg=C["bg"], fg=C["dim"], font=(self.font, 9), justify="left")
-            n.pack(anchor="w", padx=34, pady=(8, 0)); self.fluid_wrap(n, body, margin=76)
-        self.render_applied_summary(body, visible)
-        self._render_hidden_note(body, hidden)
-        tk.Frame(body, bg=C["bg"], height=24).pack()
-        if getattr(self, "gpu_result", None) is None and not self._flag("gpuinfo"): self.root.after(360, self.check_gpus)
+            n = tk.Label(self.page.body, text=f"Não servem para este PC: {', '.join(t.title for t in absent)}.", bg=C["bg"], fg=C["dim"], font=(self.font, 9), justify="left")
+            n.pack(anchor="w", padx=34, pady=(8, 0)); self.fluid_wrap(n, self.page.body, margin=76)
+        self._render_hidden_note(self.page.body, hidden)
+        tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
+        if r is None and not self._flag("gpuinfo"): self.root.after(360, self.check_gpus)
 
     def check_gpus(self):
         self._run_bg("gpuinfo", "gpu", read_gpus, lambda r, e: setattr(self, "gpu_result", r or {"ok": False, "items": []}))
-
-    def _build_gpu_section(self, parent):
-        box, actions = self._section(parent, "gpu", "#123528", C["ok"], "Sua placa de vídeo", "Marca, modelo e versão do driver instalado. Só lê.")
-        busy = self._flag("gpuinfo"); r = getattr(self, "gpu_result", None)
-        self.btn(actions, "Lendo…" if busy else "Verificar de novo", "info", self.check_gpus, big=True, disabled=busy).pack(side="left")
-        self.btn(actions, "Procurar driver", "info", lambda: self.show("drivers"), big=True).pack(side="left")
-        if busy: self._skeleton(box, 1); return
-        if r is None: return
-        if not r["items"]: self._note(box, "O Windows não respondeu. Tente de novo.", C["warn"]); return
-        for g in r["items"]:
-            self._row(box, g["name"], [(f"driver {g.get('version') or '—'}" + (f", de {g['date']}" if g.get("date") else ""), None)], {"nvidia": "NVIDIA", "amd": "AMD", "intel": "Intel"}.get(gpu_brand(g["name"])))
-
-    def _build_shader_section(self, parent):
-        box, actions = self._section(parent, "limpeza", "#4B2B1B", C["risk"], "Cache de sombreadores",
-                                     "Para jogo que trava ou mostra defeito depois de trocar o driver. O cache é refeito sozinho; na primeira vez o jogo pode demorar mais e engasgar um pouco.")
-        busy = self._flag("shaders")
-        self.btn(actions, "Limpando…" if busy else "Limpar o cache", "apply", self.clean_shaders, big=True, disabled=busy).pack(side="left")
-        if busy: self._skeleton(box, 1); return
-        last = getattr(self, "shader_result", None)
-        if last: self._note(box, last[0], C[last[1]], bold=True)
 
     def clean_shaders(self):
         if not messagebox.askyesno(APP, "Limpar o cache de sombreadores?\n\nFeche os jogos antes. Os arquivos não voltam, mas a placa de vídeo refaz o cache enquanto você joga.", parent=self.root): return
@@ -426,25 +407,6 @@ class MaintenancePages:
     # ---------------------------------------------------------------- Impressão travada
     def check_print(self):
         self._run_bg("print", "diagnostico", read_print_queue, lambda r, e: setattr(self, "print_result", r or {"ok": False, "start": "", "printers": []}))
-
-    def _build_print_section(self, parent):
-        box, actions = self._section(parent, "impressora", "#1B3350", C["blue"], "Impressão travada",
-                                     "Quando um documento empaca e nada mais imprime: o PC Turbo para a fila de impressão, apaga os trabalhos presos e liga a fila de novo.")
-        busy = self._flag("print") or self._flag("printfix"); r = getattr(self, "print_result", None)
-        off = bool(r and r.get("start") == "Disabled")
-        self.btn(actions, "Destravando…" if self._flag("printfix") else "Destravar impressão", "apply", self.fix_print, big=True, disabled=busy or off).pack(side="left", padx=(0, 12))
-        self.btn(actions, "Lendo…" if self._flag("print") else "Ver a fila de novo", "info", self.check_print, big=True, disabled=busy).pack(side="left")
-        last = getattr(self, "printfix_result", None)
-        if last: self._note(box, last[0], last[1], bold=True)
-        if self._flag("print"): self._skeleton(box); return
-        if r is None: return
-        if off: self._note(box, "A fila de impressão está desligada. Para voltar a imprimir, desfaça \"Desligar a fila de impressão\" em Restauração.", C["warn"]); return
-        if not r["ok"]: self._note(box, "Não deu para ler a fila de impressão. Tente de novo.", C["warn"]); return
-        if not r["printers"]: self._note(box, "Nenhuma impressora instalada neste PC."); return
-        for p in r["printers"]:
-            jobs = f"{p['jobs']} {'documento' if p['jobs'] == 1 else 'documentos'} na fila" if p["jobs"] else "Fila vazia"
-            pill, kind = ("Travada", "err") if p["stuck"] else (("Na fila", "info") if p["jobs"] else ("Livre", "ok"))
-            self._row(box, p["name"], [(jobs, None)], pill, kind)
 
     def fix_print(self):
         if self._flag("printfix") or self._need_admin(): return
@@ -464,38 +426,25 @@ class MaintenancePages:
     def test_network(self):
         self._run_bg("nettest", "rede", run_network_test, lambda r, e: setattr(self, "net_result", r or {"ok": False, "pings": {}}))
 
-    def _build_net_test_section(self, parent):
-        box, actions = self._section(parent, "wifi", "#1B3350", C["blue"], "Testar a conexão",
-                                     "Mede a resposta do roteador e da internet, a perda de pacotes, o DNS e a velocidade de download. Só mede, não muda nada. Gasta até 100 MB de internet.", pady=(16, 8))
+    def page_rede(self):
+        self.header("Rede", "Teste sua conexão e veja de onde vem o problema.")
         busy = self._flag("nettest"); r = getattr(self, "net_result", None)
-        self.btn(actions, "Testando…" if busy else ("Testar de novo" if r else "Testar a conexão"), "info", self.test_network, big=True, disabled=busy).pack(side="left")
-        if busy: self._note(box, "Leva uns 20 segundos."); self._skeleton(box); return
-        if r is None: return
-        kind, msg = network_verdict(r)
-        self._note(box, msg, {"ok": C["ok"], "warn": C["warn"], "err": C["risk"]}[kind], bold=True)
-        grade = lambda bad, warn: ("Falha", "err") if bad else (("Atenção", "warn") if warn else ("Bom", "ok"))
-        for key, label in (("roteador", "Roteador"), ("internet", "Internet")):
-            p = r["pings"].get(key)
-            if not p: continue
-            line = (f"resposta em {p['avg']} ms, variação de {p['jitter']} ms, {p['loss']}% de perda" if p["avg"] is not None else "não respondeu")
-            self._row(box, f"{label} ({p['host']})", [(line, None)], *grade(p["loss"] >= 50, p["loss"] >= 5 or p["jitter"] >= 30 or (p["avg"] or 0) >= 100))
-        dns = r.get("dns_ms")
-        self._row(box, "DNS (nomes dos sites)", [(f"respondeu em {dns} ms" if dns is not None else "não respondeu", None)], *grade(dns is None, (dns or 0) >= 300))
-        mb = r.get("mbps")
-        why = r.get("mbps_err") or ""
-        # sem medida de download não é falha da conexão (rede de empresa costuma bloquear o site do teste)
-        self._row(box, "Download", [(f"{mb:g} Mbps" if mb is not None else f"não deu para medir{': ' + why if why else ''}", None)],
-                  *(grade(False, mb < 10) if mb is not None else ("Sem medida", "info")))
-
-    def _build_net_repair_section(self, parent):
-        box, actions = self._section(parent, "rede", "#2E1F42", "#B98CFF", "Reparar a rede",
-                                     "Para quando a internet parou e o resto não resolveu: reseta o Winsock, a configuração de rede (TCP/IP) e o cache de DNS. "
-                                     "Não tem desfazer e o PC precisa reiniciar no fim. Se você usa IP fixo ou VPN, confira depois.")
-        busy = self._flag("netfix")
-        self.btn(actions, "Reparando…" if busy else "Reparar a rede", "apply", self.repair_net, big=True, disabled=busy).pack(side="left")
-        if busy: self._skeleton(box, 1); return
-        last = getattr(self, "netfix_result", None)
-        if last: self._note(box, last[0], last[1], bold=True)
+        if busy: self._band("b", "Testando sua conexão…", "Leva uns 20 segundos.")
+        elif r is None: self._band("b", "Sua conexão ainda não foi testada", "O teste só mede, não muda nada. Gasta até 100 MB de internet.", ("Testar a conexão", "info", self.test_network))
+        else:
+            kind, msg = network_verdict(r)
+            title = {"ok": "Sua conexão está boa", "warn": "Sua conexão pede atenção", "err": "Sua conexão está com problema"}[kind]
+            self._band({"ok": "g", "warn": "y", "err": "r"}[kind], title, msg, ("Testar de novo", "info", self.test_network))
+            self._stat_tiles(network_tiles(r))
+        fixing = self._flag("netfix"); last = getattr(self, "netfix_result", None)
+        visible, hidden = self._split_by_mode([t for t in self.tasks if t.group == "rede"]); battery = has_battery()
+        rows = {k: [self._task_row(t, k) for t in visible if task_safety(t, battery) == k] for k in "gyr"}
+        rows["r"].append(("Reparar a rede", "Só se a internet parou e o resto não resolveu. O PC precisa reiniciar no fim, e IP fixo e VPN podem precisar de ajuste depois." + (f"\nÚltimo resultado: {last[0]}" if last else ""),
+                          [self._act("Reparando…" if fixing else "Reparar", "danger", self.repair_net, fixing)]))
+        self._lanes([(1, [("g", "Melhora e é seguro", "Pode aplicar sem medo.", rows["g"]), ("y", "Pense antes", "Funciona, mas depende do seu PC.", rows["y"]),
+                          ("r", "Atenção", "O PC Turbo não desfaz sozinho.", rows["r"])])])
+        self._render_hidden_note(self.page.body, hidden)
+        tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
 
     def repair_net(self):
         if self._flag("netfix") or self._need_admin(): return
@@ -513,25 +462,52 @@ class MaintenancePages:
         self._run_bg("netfix", "rede", work, done)
 
     # ---------------------------------------------------------------- Sistema: bateria e velocidade do disco
+    def page_sistema(self):
+        self.header("Sistema", "Saúde das peças do PC e o que o Windows coleta sobre você.")
+        disks, reading, admin = getattr(self, "disk_health", None), getattr(self, "_disk_reading", False), is_admin()
+        bat, scans, speeds = getattr(self, "battery_result", None), getattr(self, "chkdsk_result", None) or [], getattr(self, "disk_speeds", {})
+        bad, worst, good = [], [], []
+        def add(kind, name, text, label, controls=()):
+            if kind in ("warn", "err"): bad.append((name, text, [self._done_label(label, C["risk"] if kind == "err" else C["warn"]), *controls])); worst.append(kind)
+            else: good.append((name, text, [self._done_label(("✓ " if kind == "ok" else "") + label, C["ok"] if kind == "ok" else C["dim"])]))
+        for d in disks or ():
+            kind, label, note = disk_verdict(d)
+            add(kind, d["name"], f"{disk_kind_label(d)}. {disk_details(d, admin)}" + (f"\n{note}" if note else ""), label)
+        if bat and not bat["ok"]: good.append(("Bateria", bat.get("error") or "O Windows não gerou o relatório da bateria.", [self._act("Tentar de novo", "info", self.check_battery)]))
+        elif bat and not bat["batteries"]: good.append(("Bateria", "Este PC não tem bateria: é um computador de mesa.", []))
+        for b in bat["batteries"] if bat and bat["ok"] else ():
+            kind, label, why = battery_verdict(b["health"])
+            if b["design"] and b["full"]: why += f" Guarda {b['full'] / 1000:.1f} de {b['design'] / 1000:.1f} Wh ({b['health']}%)" + (f", {b['cycles']} ciclos." if b["cycles"] else ".")
+            add(kind, f"Bateria {b['name']}", why, label)
+        fixing = self._flag("chkdsk_fix") or self._flag("chkdsk")
+        for r in scans:
+            if r["scheduled"]: add("warn", f"Disco {r['drive']}", "O conserto começa quando você reiniciar o PC (Reiniciar, não Desligar).", "Marcado")
+            elif r["fixable"]: add("err", f"Disco {r['drive']}", r["note"], r["label"], [self._act("Consertar ao reiniciar", "danger", lambda r=r: self.fix_disk_errors(r), fixing)])
+        again = ("Verificar de novo", "info", lambda: (self.check_disks(), self.check_battery()))
+        if bad: self._band("r" if "err" in worst else "y", f"{_count(len(bad), 'item precisa', 'itens precisam')} de atenção", "; ".join(b[0] for b in bad), again)
+        elif reading or disks is None: self._band("b", "Conferindo seus discos…", "Só lê. Nada é alterado.")
+        elif not disks or any(disk_verdict(d)[0] != "ok" for d in disks): self._band("b", "Não deu para ler todos os discos", "O Windows não informou o estado de algum disco. Tente de novo.", again)
+        else: self._band("g", "Seus discos estão saudáveis", "Nada para fazer.", again)
+        # por disco: velocidade e erros
+        tools = []; measuring, checking = self._flag("diskspeed"), self._flag("chkdsk")
+        for root in self._chkdsk_drives()[:6]:
+            r = speeds.get(root); now = measuring and getattr(self, "_speed_drive", "") == root
+            text = "Grava um arquivo de 512 MB, lê de volta e apaga." if not r else r.get("error") or "O teste não terminou." if not r.get("ok") else f"Leitura {r['read']} MB/s, gravação {r['write']} MB/s. {speed_class(r['read'])[:1].upper()}{speed_class(r['read'])[1:]}."
+            tools.append((f"Velocidade do {root[:2]}", text, [self._act("Medindo…" if now else "Medir de novo" if r else "Medir", "info", lambda root=root: self.test_disk_speed(root), measuring)]))
+            r = next((x for x in scans if x["drive"] == root[:2]), None); now = checking and root in self._chkdsk_sel
+            text = ("SSD leva poucos minutos. HD grande pode passar de uma hora." if now else r["note"] or r["label"] if r else "Arquivo corrompido, travamento, pasta que não abre. Erro simples o Windows já conserta na hora.")
+            tools.append((f"Erros no disco {root[:2]}", text, [self._act("Procurando…" if now else "Procurar de novo" if r else "Procurar", "info", lambda root=root: (setattr(self, "_chkdsk_sel", {root}), self.check_disk_errors()), checking or self._flag("chkdsk_fix"))]))
+        visible, hidden = self._split_by_mode([t for t in self.tasks if t.group == "sistema"]); battery = has_battery()
+        rows = {k: [self._task_row(t, k) for t in sorted(visible, key=lambda t: t.state is True) if task_safety(t, battery) == k] for k in "gyr"}
+        self._lanes([(1, [("r" if "err" in worst else "y", "Precisa de você", "Comece por aqui.", bad), ("g", "Saúde", "O que já foi conferido.", good), ("g", "Melhora e é seguro", "Pode aplicar sem medo.", rows["g"]), ("y", "Pense antes", "Dá para desfazer, mas depende do que você usa.", rows["y"]), ("r", "Atenção", "O PC Turbo não desfaz sozinho.", rows["r"])]),
+                     (1, [("b", "Medir e procurar", "Dá para usar o PC enquanto isso.", tools)])])
+        self._render_hidden_note(self.page.body, hidden)
+        tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
+        if disks is None and not reading: self.root.after(360, self.check_disks)
+        if bat is None and not self._flag("battery"): self.root.after(400, self.check_battery)
+
     def check_battery(self):
         self._run_bg("battery", "sistema", read_battery, lambda r, e: setattr(self, "battery_result", r or {"ok": False, "batteries": [], "error": ""}))
-
-    def _build_battery_section(self, parent):
-        box, actions = self._section(parent, "bateria", "#123528", C["ok"], "Saúde da bateria",
-                                     "Para notebooks: quanto a bateria ainda guarda comparado com quando era nova, e quantos ciclos de carga já fez. Só lê.")
-        busy = self._flag("battery"); r = getattr(self, "battery_result", None)
-        self.btn(actions, "Lendo…" if busy else ("Verificar de novo" if r else "Verificar bateria"), "info", self.check_battery, big=True, disabled=busy).pack(side="left")
-        if busy: self._skeleton(box); return
-        if r is None: return
-        if not r["ok"]: self._note(box, r.get("error") or "O Windows não gerou o relatório da bateria. Tente de novo.", C["warn"]); return
-        if not r["batteries"]: self._note(box, "Este PC não tem bateria (é um computador de mesa). Nada para verificar aqui."); return
-        for b in r["batteries"]:
-            kind, label, why = battery_verdict(b["health"])
-            lines = [(why, C["dim"])]
-            if b["design"] and b["full"]:
-                lines.append((f"Guarda {b['full'] / 1000:.1f} Wh de {b['design'] / 1000:.1f} Wh originais ({b['health']}%)" +
-                              (f", {b['cycles']} ciclos de carga" if b["cycles"] else ""), None))
-            self._row(box, b["name"], lines, f"{label}" + (f" · {b['health']}%" if b["health"] is not None else ""), kind)
 
     def test_disk_speed(self, root):
         if self._flag("diskspeed"): return
@@ -539,25 +515,8 @@ class MaintenancePages:
                                    "Leva de alguns segundos a meio minuto. Evite usar o disco pesado enquanto isso.", parent=self.root): return
         self._speed_drive = root
         def done(r, e):
-            self.disk_speed_result = dict(r or {"ok": False, "error": str(e) if e else "erro"}, drive=root)
+            self.__dict__.setdefault("disk_speeds", {})[root] = r or {"ok": False, "error": str(e) if e else ""}
         self._run_bg("diskspeed", "sistema", lambda: disk_speed_test(root), done)
-
-    def _disk_speed_buttons(self, actions):
-        """Botões de velocidade ao lado de "Verificar" na Saúde dos discos: um por disco fixo."""
-        busy = self._flag("diskspeed"); drives = (fixed_drives() or ["C:\\"])[:6]
-        for root in drives:
-            label = ("Medindo…" if busy and getattr(self, "_speed_drive", "") == root else
-                     "Verificar velocidade do disco" if len(drives) == 1 else f"Verificar velocidade do {root[:2]}")
-            self.btn(actions, label, "info", lambda r=root: self.test_disk_speed(r), big=True, disabled=busy).pack(side="left", padx=(10, 0))
-
-    def _disk_speed_rows(self, box):
-        """Resultado da velocidade, dentro do mesmo cartão da Saúde dos discos."""
-        if self._flag("diskspeed"): self._note(box, "Gravando e lendo o arquivo de teste…"); self._skeleton(box, 1); return
-        r = getattr(self, "disk_speed_result", None)
-        if not r: return
-        if not r.get("ok"): self._note(box, f"Disco {r['drive'][:2]}: {r.get('error') or 'o teste não terminou.'}", C["warn"]); return
-        self._row(box, f"Disco {r['drive'][:2]}", [(f"Leitura {r['read']} MB/s, gravação {r['write']} MB/s ({r['size_mb']} MB testados)", None),
-                                                    (f"Leitura {speed_class(r['read'])}.", C["dim"])], "Medido", "ok")
 
     # ---------------------------------------------------------------- Sistema: erros no disco (chkdsk)
     def check_disk_errors(self):
@@ -599,39 +558,6 @@ class MaintenancePages:
             self._chkdsk_sel = {system if system in drives else drives[0]}
         return drives
 
-    def _chkdsk_picker(self, box, actions, on_change):
-        """Uma caixa de marcar por disco, acima do botão Procurar."""
-        line = tk.Frame(box, bg=C["surface"]); line.pack(fill="x", padx=(self._indent(box), 0), pady=(12, 0), before=actions)
-        tk.Label(line, text="Discos para verificar", bg=C["surface"], fg=C["text"], font=(self.font, 9, "bold")).pack(anchor="w", pady=(0, 6))
-        discs = tk.Frame(line, bg=C["surface"]); discs.pack(anchor="w"); self.flow_row(discs, box, gap=24)
-        for root in self._chkdsk_drives():
-            cell = tk.Frame(discs, bg=C["surface"]); cell.pack(side="left")
-            var = tk.BooleanVar(value=root in self._chkdsk_sel)
-            def toggle(*_, root=root, var=var):
-                (self._chkdsk_sel.add if var.get() else self._chkdsk_sel.discard)(root); on_change()
-            var.trace_add("write", toggle)
-            CheckBadge(cell, var, bg=C["surface"], size=26).pack(side="left", padx=(0, 8))
-            try: size = f"  {human(shutil.disk_usage(root).total)}"
-            except OSError: size = ""   # disco bloqueado pelo BitLocker
-            name = tk.Label(cell, text=f"Disco {root[:2]}{size}", bg=C["surface"], fg=C["text"], font=(self.font, 10), cursor="hand2")
-            name.pack(side="left"); name.bind("<Button-1>", lambda _e, var=var: var.set(not var.get()))
-
-    def _build_chkdsk_section(self, parent):
-        box, actions = self._section(parent, "disco", "#402A16", C["warn"], "Erros no disco (chkdsk)",
-                                     "Procura erros no sistema de arquivos, que causam arquivo corrompido, travamento e pasta que não abre. "
-                                     "Dá para usar o PC enquanto isso. Erro simples o Windows já conserta na hora; o resto você escolhe consertar ao reiniciar.")
-        busy = self._flag("chkdsk"); res = getattr(self, "chkdsk_result", None)
-        go = self.btn(actions, "Procurando…" if busy else ("Procurar de novo" if res else "Procurar erros"), "info", self.check_disk_errors, big=True)
-        go.pack(side="left")
-        def refresh(): go.set_enabled(bool(self._chkdsk_sel) and not busy and not self._flag("chkdsk_fix"))
-        self._chkdsk_picker(box, actions, refresh); refresh()
-        for r in res or ():
-            if r["scheduled"]:
-                self._row(box, f"Disco {r['drive']}", [("O conserto começa quando você reiniciar o PC (Reiniciar, não Desligar).", C["dim"])], "Marcado para o reinício", "warn"); continue
-            self._row(box, f"Disco {r['drive']}", [(r["note"], C["dim"])], r["label"], r["kind"],
-                      ("Consertar ao reiniciar", "apply", lambda r=r: self.fix_disk_errors(r)) if r["fixable"] and not busy and not self._flag("chkdsk_fix") else None)
-        if busy: self._note(box, "SSD leva poucos minutos. HD grande pode passar de uma hora."); self._skeleton(box, 1)
-
     # ---------------------------------------------------------------- Perfis prontos (Otimizações)
     PROFILE_CHIPS = {"jogos": ("#123528", "ok"), "trabalho": ("#1B3350", "blue"), "pcfraco": ("#402A16", "warn")}
 
@@ -662,19 +588,6 @@ class MaintenancePages:
         grid.pack(fill="x", padx=28, pady=(8, 4))
 
     # ---------------------------------------------------------------- Relatório e suporte
-    def _build_report_section(self, parent):
-        box, actions = self._section(parent, "documento", "#402A16", C["warn"], "Relatório e suporte",
-                                     "O relatório junta o estado do PC num arquivo para guardar ou mandar para quem vai ajudar. O pacote de suporte também leva os registros do PC Turbo.")
-        busy = self._flag("report") or self._flag("support")
-        self.btn(actions, "Gerando…" if self._flag("report") else "Gerar relatório", "info", self.make_report, big=True, disabled=busy).pack(side="left", padx=(0, 12))
-        self.btn(actions, "Montando…" if self._flag("support") else "Pacote de suporte", "info", self.make_support_pack, big=True, disabled=busy).pack(side="left")
-        if busy: self._skeleton(box, 1); return
-        last = SETTINGS.get("last_report")
-        if last and os.path.isfile(last):
-            l = self._note(box, f"Último relatório: {os.path.basename(last)} (clique para abrir)", C["secondary"])
-            l.configure(cursor="hand2"); l.bind("<Button-1>", lambda _e: open_in_explorer(last))
-        self._note(box, "Salvos em Documentos\\PC Turbo. Antes de mandar para alguém, confira se não há nada pessoal.")
-
     def _report_data(self):
         """Junta o que já foi lido e lê o que falta (discos, dispositivos, Defender). Roda numa thread."""
         disks = getattr(self, "disk_health", None)
@@ -705,32 +618,50 @@ class MaintenancePages:
 
     # ================================================================ Programas
     def page_programas(self):
-        self.header("Programas", "Atualize, instale e desinstale programas pelo winget, que já vem no Windows. E faça um backup antes de formatar.")
-        body = self.page.body
-        full = lambda name: bool((getattr(self, name, None) or {}).get("items"))   # com lista na tela, a seção usa a linha inteira
-        self.section_grid([(self._build_programs_section, full("program_updates")), (self._build_install_section, full("install_results")),
-                           (self._build_uninstall_section, full("installed_result")), (self._build_backup_section, False)])
-        tk.Frame(body, bg=C["bg"], height=24).pack()
+        self.header("Programas", "Atualize, instale e desinstale programas. Tudo vem do winget, o instalador da Microsoft.")
+        res = getattr(self, "program_updates", None); reading = getattr(self, "_programs_reading", False); updating = getattr(self, "_programs_updating", False)
+        items = res["items"] if res and res.get("ok") and not reading else []; n = len(items); again = ("Procurar de novo", "info", self.check_programs)
+        if updating: self._band("b", "Atualizando seus programas…", "Os grandes podem levar vários minutos. Não desligue o PC.")
+        elif reading or res is None: self._band("b", "Procurando versões novas…", "Leva de 10 segundos a 1 minuto. Nada é instalado agora.")
+        elif not res.get("ok"): self._band("b", "Não deu para procurar versões novas", res.get("error") or "O winget não respondeu.", again)
+        elif n: self._band("g", f"{_count(n, 'programa tem', 'programas têm')} versão nova", "Salve o que estiver aberto: alguns programas fecham para atualizar.", ("Atualizar" if n == 1 else f"Atualizar os {n}", "go", lambda: self.update_programs(list(items))))
+        else: self._band("g", "Seus programas estão em dia", "Todos os que o winget conhece estão na versão mais nova.", again)
+        if items: self.section_grid([(self._build_programs_section, True)])
+        saving = self._flag("backup"); last = getattr(self, "backup_result", None); keys = getattr(self, "_backup_keys", False)
+        def key_box(row):
+            var = tk.BooleanVar(value=keys); var.trace_add("write", lambda *_: setattr(self, "_backup_keys", var.get()))
+            return CheckBadge(row, var, bg=C["surface"], size=24)
+        care = [("Backup antes de formatar", last or "Guarda a lista de programas, as redes Wi-Fi, as impressoras e as unidades de rede. Não copia documentos nem fotos.",
+                 [self._act("Salvando…" if saving else "Fazer backup", "go", lambda: self.make_backup(getattr(self, "_backup_keys", False)), saving)]),
+                ("Incluir as senhas do Wi-Fi no backup", "Ficam em texto no arquivo. Guarde num lugar seguro.", [key_box])]
+        finding, listing = self._flag("wsearch"), self._flag("wlist"); found, installed = getattr(self, "install_results", None), getattr(self, "installed_result", None)
+        q = tk.StringVar(value=getattr(self, "_install_query", ""))
+        def box(row):
+            e = tk.Entry(row, textvariable=q, bg=C["raised"], fg=C["text"], insertbackground=C["text"], relief="flat", font=(self.font, 11), width=18, highlightthickness=1, highlightbackground=C["border"], highlightcolor=C["ember"])
+            e.bind("<Return>", lambda _e: self._search_install(q.get())); return e
+        self._lanes([(1, [("g", "Cuidar", "Bom antes de formatar ou trocar de PC.", care)]),
+                     (1, [("b", "Instalar", "Só procura. Você escolhe depois.", [("Procurar um programa", "Chrome, VLC, Discord, 7-Zip…", [box, self._act("Procurando…" if finding else "Procurar", "info", lambda: self._search_install(q.get()), finding)])]),
+                          ("r", "Desinstalar", "O programa sai do PC, e o PC Turbo não desfaz.", [("Remover um programa", "Mostra a lista do que está instalado. Peças do Windows não aparecem.",
+                           [self._act("Carregando…" if listing else "Mostrar lista", "info", self._list_installed, listing)])])])])
+        self.section_grid([(b, True) for b, show in ((self._build_install_section, finding or found), (self._build_uninstall_section, listing or installed)) if show])
+        tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
+        if res is None and not reading and not updating: self.root.after(360, self.check_programs)   # só lê
+
+    def _search_install(self, text):
+        self._install_query = text.strip()
+        if self._install_query: self._run_bg("wsearch", "programas", lambda: winget_search(self._install_query), lambda r, e: setattr(self, "install_results", r or {"ok": False, "items": []}))
+
+    def _list_installed(self):
+        self._run_bg("wlist", "programas", winget_installed, lambda r, e: setattr(self, "installed_result", r or {"ok": False, "items": []}))
 
     def _build_install_section(self, parent):
-        box, actions = self._section(parent, "busca", "#1B3350", C["blue"], "Instalar um programa",
-                                     "Procure pelo nome (Chrome, VLC, Discord, 7-Zip…). A instalação é silenciosa, direto da fonte oficial do winget.")
-        q = tk.StringVar(value=getattr(self, "_install_query", ""))
-        entry = tk.Entry(actions, textvariable=q, bg=C["raised"], fg=C["text"], insertbackground=C["text"], relief="flat", font=(self.font, 11), width=32,
-                         highlightthickness=1, highlightbackground=C["border"], highlightcolor=C["ember"])
-        entry.pack(side="left", ipady=7, padx=(0, 12))
-        def search(*_):
-            self._install_query = q.get().strip()
-            if not self._install_query: return
-            self._run_bg("wsearch", "programas", lambda: winget_search(self._install_query), lambda r, e: setattr(self, "install_results", r or {"ok": False, "items": []}))
-        entry.bind("<Return>", search)
-        busy = self._flag("wsearch")
-        self.btn(actions, "Procurando…" if busy else "Procurar", "info", search, big=True, disabled=busy).pack(side="left")
+        box = self.surface(parent=parent, pad=20)
+        tk.Label(box, text=f"Resultados para \"{getattr(self, '_install_query', '')}\"", bg=C["surface"], fg=C["text"], font=(self.font, 13, "bold")).pack(anchor="w")
         res = getattr(self, "install_results", None)
-        if busy: self._skeleton(box); return
+        if self._flag("wsearch"): self._skeleton(box); return
         if res is None: return
         if not res.get("ok"): self._note(box, res.get("error") or "O winget não respondeu.", C["warn"]); return
-        if not res["items"]: self._note(box, f"Nada encontrado para \"{self._install_query}\".", C["dim"]); return
+        if not res["items"]: self._note(box, "Nada encontrado. Tente outro nome.", C["dim"]); return
         installing = getattr(self, "_installing_id", None)
         for it in res["items"][:12]:
             label = "Instalando…" if installing == it["id"] else "Instalar"
@@ -753,7 +684,7 @@ class MaintenancePages:
                                      "Lista o que está instalado. Peças do Windows (Store, .NET, Visual C++, Edge) não aparecem, para não quebrar outros programas.")
         busy = self._flag("wlist"); res = getattr(self, "installed_result", None)
         self.btn(actions, "Carregando…" if busy else ("Recarregar" if res else "Mostrar programas instalados"), "info",
-                 lambda: self._run_bg("wlist", "programas", winget_installed, lambda r, e: setattr(self, "installed_result", r or {"ok": False, "items": []})),
+                 self._list_installed,
                  big=True, disabled=busy).pack(side="left", padx=(0, 12))
         if busy: self._note(box, "Lendo a lista. Leva de 10 segundos a 1 minuto."); self._skeleton(box); return
         if res is None: return
@@ -791,19 +722,6 @@ class MaintenancePages:
             self.toast(f"{it['name']} foi desinstalado." if ok else f"Não foi possível desinstalar {it['name']}. Alguns programas só saem pelo próprio desinstalador, em Configurações > Aplicativos.", "ok" if ok else "warn")
             if ok and getattr(self, "installed_result", None): self.installed_result["items"] = [x for x in self.installed_result["items"] if x["id"] != it["id"]]
         self._run_bg("wuninstall", "programas", lambda: winget_run(winget_uninstall_cmd(it["id"]), self.console, f"desinstalar {it['name']}"), done)
-
-    def _build_backup_section(self, parent):
-        box, actions = self._section(parent, "restauracao", "#123528", C["ok"], "Backup antes de formatar",
-                                     "Guarda a lista de programas (com um arquivo para reinstalar tudo pelo winget), as redes Wi-Fi, as impressoras e as unidades de rede. Não copia documentos nem fotos.")
-        keys = tk.BooleanVar(value=False)
-        busy = self._flag("backup")
-        self.btn(actions, "Fazendo backup…" if busy else "Fazer backup", "apply", lambda: self.make_backup(keys.get()), big=True, disabled=busy).pack(side="left", padx=(0, 16))
-        opt = tk.Frame(actions, bg=C["surface"]); opt.pack(side="left")   # juntos: a caixa não se separa do texto ao descer de linha
-        CheckBadge(opt, keys, bg=C["surface"], size=22).pack(side="left", padx=(0, 8))
-        tk.Label(opt, text="Incluir as senhas do Wi-Fi (ficam em texto no arquivo)", bg=C["surface"], fg=C["dim"], font=(self.font, 9)).pack(side="left")
-        if busy: self._skeleton(box); return
-        last = getattr(self, "backup_result", None)
-        if last: self._note(box, last, C["ok"], bold=True)
 
     def make_backup(self, with_keys):
         folder = os.path.join(output_folder(), f"Backup antes de formatar {datetime.now().strftime('%Y-%m-%d_%H%M')}")
@@ -872,7 +790,7 @@ class MaintenancePages:
         self._paragraph(body, f"Para limpar, {'ele precisa' if one else 'eles precisam'} ser {'fechado' if one else 'fechados'}. O PC Turbo fecha na hora: salve antes o que estiver aberto, como um texto pela metade ou uma janela anônima.", C["text"])
         self._paragraph(body, "Os arquivos apagados não voltam, mas cada programa refaz o próprio cache.")
         def go(apps, close): w.destroy(); self._clean_caches_go(apps, close)
-        self.btn(footer, f"Fechar e limpar {'tudo' if len(chosen) > 1 else ''}".strip(), "apply", lambda: go(chosen, opened), big=True).pack(side="right", padx=(0, 16), pady=12)
+        self.btn(footer, f"Fechar e limpar {'tudo' if len(chosen) > 1 else ''}".strip(), "caution", lambda: go(chosen, opened), big=True).pack(side="right", padx=(0, 16), pady=12)
         if closed: self.btn(footer, f"Limpar só os fechados ({human(sum(a['bytes'] for a in closed))})", "go", lambda: go(closed, []), big=True).pack(side="right", padx=12, pady=12)
         self.btn(footer, "Cancelar", "ghost", w.destroy, big=True).pack(side="left", padx=16, pady=12)
         w.bind("<Escape>", lambda _e: w.destroy())
@@ -925,7 +843,80 @@ class MaintenancePages:
         view.insert("1.0", text); view.configure(state="disabled")
         w.bind("<Escape>", lambda _e: w.destroy()); w.grab_set(); view.focus_set()
 
-    # ================================================================ Limpeza: espaço e duplicados
+    # ================================================================ Limpeza
+    CLEAN_TEXT = {"Temporários do usuário": "Sobras dos programas que você usa.", "Temporários do Windows": "Sobras do Windows e de instalações.",
+                  "Relatórios de erro": "Registros de travamentos antigos.", "Cache de shaders": "Os jogos refazem, mas podem engasgar na primeira vez."}
+
+    def _scan_cleanup(self):
+        self._run_bg("cleanscan", "limpeza", builtin_cleanup_catalog, lambda r, e: setattr(self, "clean_data", r or []))
+
+    def _clean_chosen(self):
+        off = self.__dict__.setdefault("_clean_off", {"Cache de shaders"})   # começa desmarcado: apagar causa travadas nos jogos
+        return [it for it in getattr(self, "clean_data", None) or () if it["safe"] and it["label"] not in off]
+
+    def page_limpeza(self):
+        self.header("Limpeza", "Libera espaço apagando só o que o Windows e os programas refazem.")
+        data = getattr(self, "clean_data", None); chosen = self._clean_chosen(); total = sum(it["stats"]["bytes"] for it in chosen)
+        if data is None: self._band("b", "Calculando quanto dá para liberar…", "Só lê o tamanho das pastas. Nada é apagado agora.")
+        elif total: self._band("g", f"Dá para liberar {human(total)}", "São arquivos temporários. Documentos, fotos, downloads e jogos ficam.", (f"Limpar {human(total)}", "go", self._run_cleanup))
+        elif chosen: self._band("g", "Nada para limpar agora", "Os temporários marcados já estão vazios.", ("Calcular de novo", "info", self._scan_cleanup))
+        else: self._band("b", "Nenhum item marcado", "Marque abaixo o que você quer limpar.")
+        def check(it):
+            def make(row):
+                var = tk.BooleanVar(value=it in chosen)
+                def toggle(*_):
+                    (self._clean_off.discard if var.get() else self._clean_off.add)(it["label"]); self.root.after_idle(lambda: self._rerender("limpeza"))
+                var.trace_add("write", toggle)
+                return CheckBadge(row, var, bg=C["surface"], size=24)
+            return make
+        safe = [(it["label"], self.CLEAN_TEXT.get(it["label"], ""), [self._done_label(human(it["stats"]["bytes"]), C["text"]), check(it)]) for it in data or () if it["safe"]]
+        exe, on, last = running_exe(), bool(SETTINGS.get("auto_clean")), SETTINGS.get("last_auto_clean")
+        text = "Toda segunda ao meio-dia. Se o PC estiver desligado, roda na próxima vez que você abrir o PC Turbo." if exe else "Só funciona no PC Turbo instalado (o .exe)."
+        if last: text += f"\nÚltima: {str(last.get('at', ''))[:16].replace('T', ' às ')}, {human(last.get('bytes', 0))} liberados."
+        safe.append(("Limpar sozinho toda semana", text, ([self._done_label("✓ Ligado")] if on else []) + ([self._act("Desligar" if on else "Ligar", "ghost" if on else "go", lambda: self._set_auto_clean(not on))] if exe else [])))
+        caches, space, dups = (getattr(self, k, None) for k in ("caches_result", "space_result", "dups_result"))
+        doing = {k: self._flag(k) for k in ("caches", "space", "dups", "dups_del")}; root_dir = os.path.expanduser("~")
+        look = [("Cache de navegadores e programas", "Senhas, logins, histórico e favoritos não são tocados.",
+                 ([self._act("Ver recibo", "ghost", self.show_last_receipt)] if list_receipts() else []) + [self._act("Procurando…" if doing["caches"] else "Procurar", "info", self.find_caches, doing["caches"])]),
+                ("Arquivos duplicados", "Acha cópias iguais numa pasta. As que você marcar vão para a Lixeira.", [self._act("Procurando…" if doing["dups"] else "Escolher pasta", "info", self.find_dups, doing["dups"] or doing["dups_del"])]),
+                ("O que ocupa espaço", "As maiores pastas e arquivos da sua pasta de usuário.", [self._act("Analisando…" if doing["space"] else "Analisar", "info",
+                 lambda: self._run_bg("space", "limpeza", lambda: analyze_space(root_dir), lambda r, e: setattr(self, "space_result", r)), doing["space"])])]
+        # "Limpar arquivos temporários" fica de fora: é o mesmo que a coluna verde já faz.
+        visible, hidden = self._split_by_mode([t for t in self.tasks if t.group == "limpeza" and t.id not in ONE_CLICK_CLEANUP])
+        self._lanes([(1, [("g", "Limpeza segura", "O Windows e os programas refazem se precisar.", safe)]), (1, [("b", "Achar mais espaço", "Só procura. Você decide depois.", look),
+                     ("r", "Atenção", "O PC Turbo não desfaz sozinho.", [self._task_row(t, "r") for t in visible])])])
+        # o resultado de cada busca abre embaixo, na largura toda
+        self.section_grid([(build, True) for build, show in ((self._build_cache_section, doing["caches"] or caches is not None or getattr(self, "cache_receipt", None)),
+                           (self._build_duplicates_section, doing["dups"] or doing["dups_del"] or dups), (self._build_space_section, doing["space"] or space)) if show])
+        self._render_hidden_note(self.page.body, hidden)
+        tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
+        if not getattr(self, "_quiet_render", False) and not self._flag("cleanscan"): self.root.after(360, self._scan_cleanup)
+
+    def _set_auto_clean(self, on):
+        if not auto_clean_set(running_exe(), on): self.toast("O Windows não aceitou a tarefa agendada. Veja o Registro.", "warn"); return
+        save_settings(auto_clean=on); self.toast("Limpeza semanal ligada." if on else "Limpeza semanal desligada.", "ok", icon="limpeza"); self._rerender("limpeza")
+
+    def _run_cleanup(self):
+        if getattr(self, "busy", False): return
+        selected = self._clean_chosen()
+        names = "\n".join(f"• {it['label']} ({human(it['stats']['bytes'])})" for it in selected)
+        if not selected or not messagebox.askyesno(APP, f"Apagar os arquivos temporários?\n\n{names}\n\nEles não voltam, mas são refeitos quando necessário.", parent=self.root): return
+        self.busy = True; self.work_popup("Limpando o PC")
+        def work():
+            removed = failed = freed = 0
+            try:
+                for index, item in enumerate(selected, 1):
+                    self.ui(self.set_status, f"Limpando {item['label']}…", index * 100 / len(selected))
+                    count, bytes_freed = purge_dir(item["path"], self.console, item["label"])
+                    removed += count; freed += bytes_freed
+                    failed += max(0, int(item.get("stats", {}).get("files", 0)) - count)
+                self.ui(self.toast, f"Limpeza concluída: {removed} itens removidos e {human(freed)} liberados.", "ok" if not failed else "warn")
+            except Exception as ex:
+                self.console(f"falha na limpeza rápida: {ex}"); self.ui(self.toast, "Não foi possível concluir a limpeza.", "warn")
+            finally:
+                self.busy = False; self.ui(self.set_status, "Pronto.", 0); self.ui(self._scan_cleanup)
+        threading.Thread(target=work, daemon=True).start()
+
     def _build_space_section(self, parent):
         box, actions = self._section(parent, "disco", "#1B3350", C["blue"], "O que ocupa espaço",
                                      "Mostra as pastas e os arquivos maiores da sua pasta de usuário. Só lê; você decide o que apagar.", pady=(8, 8))
@@ -1001,23 +992,19 @@ class MaintenancePages:
         self._run_bg("dups_del", "limpeza", lambda: send_to_recycle_bin(chosen), done)
 
     # ================================================================ PC Turbo neste PC
-    def _build_self_section(self, parent):
-        box, actions = self._section(parent, "logo", "#4A1A22", C["ember"], "PC Turbo neste PC",
-                                     f"Versão {VERSION}. Instalado, ele fica no Menu Iniciar e em Configurações > Aplicativos, e pode se atualizar sozinho.", pady=(16, 8))
-        frozen = bool(running_exe())
-        if frozen and not running_installed():
-            self.btn(actions, "Instalar neste PC", "apply", self.install_self, big=True).pack(side="left", padx=(0, 12))
-        busy = self._flag("upd_check") or self._flag("upd_apply"); st = getattr(self, "update_state", None)
+    def _self_rows(self):
+        """Linhas do "PC Turbo neste PC", na Restauração: instalar e atualizar."""
+        exe = running_exe(); busy = self._flag("upd_check") or self._flag("upd_apply"); st = getattr(self, "update_state", None) or {}; rows = []
+        if exe and not running_installed(): rows.append(("Instalar neste PC", "Fica no Menu Iniciar e em Configurações > Aplicativos.", [self._act("Instalar", "go", self.install_self)]))
+        if not exe: text = "Instalar e atualizar sozinho funcionam no PC_Turbo_6.exe. Aqui o programa está rodando pelo Python."
+        elif not update_url(): text = "A atualização automática ainda não está ligada."
+        else: text = "Procura no endereço oficial do PC Turbo e confere a assinatura antes de instalar."
+        text = {"none": "Você está na versão mais nova.", "error": f"Não deu para procurar: {st.get('error')}", "available": f"Versão {st.get('version')} disponível. {st.get('notes', '')}"}.get(st.get("state"), text)
+        controls = []
         if update_url():
-            if st and st.get("state") == "available":
-                self.btn(actions, "Atualizando…" if self._flag("upd_apply") else f"Atualizar para {st['version']}", "go", self.apply_update, big=True, disabled=busy).pack(side="left", padx=(0, 12))
-            self.btn(actions, "Procurando…" if self._flag("upd_check") else "Procurar versão nova", "info", self.check_self_update, big=True, disabled=busy).pack(side="left")
-        if not frozen: self._note(box, "Instalar e atualizar sozinho funcionam no PC_Turbo_6.exe. Aqui o programa está rodando pelo Python.")
-        elif not update_url(): self._note(box, "A atualização automática ainda não está ligada: falta o endereço onde as versões novas ficam publicadas.")
-        if st:
-            msg = {"none": (f"Você está na versão mais nova ({VERSION}).", C["ok"]), "error": (f"Não deu para procurar: {st.get('error')}", C["warn"]),
-                   "available": (f"Versão {st.get('version')} disponível. {st.get('notes', '')}", C["text"])}.get(st.get("state"))
-            if msg: self._note(box, msg[0], msg[1], bold=True)
+            controls.append(self._act("Procurando…" if self._flag("upd_check") else "Procurar", "info", self.check_self_update, busy))
+            if st.get("state") == "available": controls.append(self._act("Atualizando…" if self._flag("upd_apply") else f"Atualizar para {st['version']}", "go", self.apply_update, busy))
+        return rows + [("Versão nova", text, controls)]
 
     def check_self_update(self, quiet=False):
         def done(st, err):
@@ -1250,28 +1237,6 @@ class MaintenancePages:
         threading.Thread(target=lambda: self.ui(done, work()), daemon=True).start()
 
     # ---------------------------------------------------------------- Limpeza automática (semanal)
-    def _build_auto_clean_section(self, parent):
-        box, actions = self._section(parent, "limpeza", "#4B2B1B", C["risk"], "Limpeza automática",
-                                     "Toda segunda ao meio-dia o Windows abre o PC Turbo escondido e apaga os temporários, o mesmo de \"Limpar arquivos temporários\". "
-                                     "Se o PC estiver desligado nessa hora, a limpeza roda na próxima vez que você abrir o PC Turbo.")
-        exe = running_exe()
-        var = tk.BooleanVar(value=bool(SETTINGS.get("auto_clean")))
-        def toggle(*_):
-            on = bool(var.get())
-            if on == bool(SETTINGS.get("auto_clean")): return
-            if not auto_clean_set(exe, on):
-                self.toast("O Windows não aceitou a tarefa agendada. Veja o Registro.", "warn"); var.set(not on); return
-            save_settings(auto_clean=on); self.toast("Limpeza semanal ligada." if on else "Limpeza semanal desligada.", "ok", icon="limpeza")
-        opt = tk.Frame(actions, bg=C["surface"]); opt.pack(side="left")
-        CheckBadge(opt, var, bg=C["surface"], size=26).pack(side="left", padx=(0, 10))
-        tk.Label(opt, text="Limpar os temporários sozinho toda semana", bg=C["surface"], fg=C["text"], font=(self.font, 10, "bold")).pack(side="left")
-        if exe: var.trace_add("write", toggle)
-        else: self._note(box, "Só funciona no PC Turbo instalado (o .exe).", C["warn"])
-        last = SETTINGS.get("last_auto_clean")
-        if last:
-            when = str(last.get("at", ""))[:16].replace("T", " às ")
-            self._note(box, f"Última limpeza automática: {when}, {human(last.get('bytes', 0))} liberados.", C["ok"])
-
     def _auto_clean_on_open(self):
         """Ao abrir: mostra o que a limpeza semanal fez; se ela atrasou (PC desligado), roda agora em segundo plano."""
         last = SETTINGS.get("last_auto_clean") or {}
@@ -1294,9 +1259,6 @@ class MaintenancePages:
         remove_old_install_leftover(self.console)
         self._show_whats_new()
         self._auto_clean_on_open()
-        def states():   # lê o que já está aplicado e redesenha a tela aberta (cartões e contagens dos perfis)
-            self._refresh_state(); self.ui(lambda: self._rerender(getattr(self, "current_page", "painel")))
-        threading.Thread(target=states, daemon=True).start()
         self._check_health_alerts()
         cleanup_old_exe()
         if running_exe() and not running_installed() and not is_installed() and not SETTINGS.get("install_declined"): self.install_self()

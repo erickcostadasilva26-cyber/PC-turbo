@@ -1,5 +1,28 @@
 # O que mudou no PC Turbo
 
+## 6.6.2 — dezembro de 2026
+
+**Novidades**
+- Restauração: execução que falhou, ficou pela metade ou foi interrompida ganhou um botão ao lado que explica o que aconteceu e o que fazer.
+
+**Mudanças**
+- As cores têm significado no programa inteiro: verde melhora, azul só olha, amarelo pede para pensar antes, vermelho é problema ou o que não dá para desfazer. O botão "Acelerar meu PC" ficou verde.
+- Todas as telas: itens separados pelo cuidado que cada um pede, com o próximo passo no topo. Serviço que não existe no PC não aparece mais.
+- Limpeza: um botão só para os temporários, com o total no topo. O cache de shaders começa desmarcado, porque apagar pode causar engasgos nos jogos.
+- "Reparar o Windows" mudou de Restauração para Diagnóstico, junto dos outros consertos.
+- Drivers e Programas procuram versões novas sozinhos ao abrir a tela, sem travar o resto do programa.
+- Inicialização: separa o que pode desligar do que protege o PC, com um botão que desliga vários de uma vez.
+- O programa abre na tela Início.
+- Início reorganizado: a nota fica junto do botão "Acelerar meu PC", e os cartões ocupam a largura toda da janela.
+- Início: a nota do PC agora é um anel que muda de cor (verde, amarelo ou vermelho) e diz em uma palavra se ela é boa.
+- Painel: o topo agora tem quatro cartões (nota, processador, memória e disco). CPU e memória não aparecem mais duas vezes, e a nota é a mesma do Início.
+- Painel: saíram o "Liberar memória do app", que só reduzia a memória do próprio PC Turbo, a comparação com a primeira abertura e o cartão "Estado da manutenção", que repetia números.
+- Painel: a análise roda sozinha ao abrir e já mostra processador, placa de vídeo, memória e armazenamento. O botão "Verificar" saiu; para escolher ajustes, use "Revisar todas" em Ações recomendadas.
+
+**Correções**
+- Histórico: execução parcial ou cancelada aparecia com o nome em inglês.
+- Janela "Detalhes" dos ajustes: textos longos não saem mais cortados nas bordas.
+
 ## 6.6.1 — dezembro de 2026
 
 **Segurança**

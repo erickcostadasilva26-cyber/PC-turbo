@@ -94,7 +94,13 @@ def self_test():
                                      _start_probe=lambda user_requested=False: calls.append(user_requested))
         App.verify_recommendations(fake)
         return calls == [True] and fake._verify_after_probe is True
-    check("Verificar: roda a análise do hardware mesmo depois de abrir o Início", _verify_runs_probe)
+    check("Revisar todas: roda a análise do hardware se ela ainda não foi feita", _verify_runs_probe)
+    def _hardware():
+        full = hardware_info({"cpu": "AMD Ryzen 5  5600 ", "cores": "6", "gpus": ["AMD Radeon R7 200 Series", "Intel UHD"], "ram": 17095000000.0, "ram_code": 26, "disk_model": "PNY CS900", "user": "Ana Maria"})
+        empty = hardware_info({})
+        return (full["cpu"] == "AMD Ryzen 5 5600" and full["gpu"] == "AMD Radeon R7 200 Series · Intel UHD" and full["ram"] == "16 GB" and full["ram_type"] == "DDR4"
+                and hardware_info({"gpus": "Só uma"})["gpu"] == "Só uma" and not any(empty[k] for k in ("cpu", "gpu", "ram", "disk_model")))
+    check("Painel: modelos das peças a partir de uma leitura só", _hardware)
     check("serviços: conta os ativos e mostra o antes e o agora", lambda: running_count({"a": "Running", "b": "Stopped", "c": "Running"}) == 2
           and services_summary(135, {"before": 142, "at": "23/12 às 09:20"}, 5, 24) == [("135", "ativos agora no Windows", "blue"), ("142", "ativos antes de otimizar", "dim"), ("−7", "serviços a menos desde 23/12 às 09:20", "ok")]
           and services_summary(135, None, 14, 24)[2] == ("14 de 24", "do catálogo já desligados", "ok") and services_summary(150, {"before": 142}, 0, 24)[1][0] == "24"
@@ -108,7 +114,7 @@ def self_test():
           for t in build_tasks() for n in (34, 36, 40, 46)) and task_icon(next(t for t in build_tasks() if t.id == "xbox")) == "xbox")
     check("gráficos: curva suave passa pelos pontos", lambda: (lambda P: P[0] == (0, 0) and P[-1] == (20, 5) and (10, 10) in P and len(P) == 9)(smooth_points([(0, 0), (10, 10), (20, 5)])))
     check("3D: logo, medidor, giro, presente e ícones de CPU/RAM existem", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", n))) for n in
-          ("logo3d_40.png", "medidor_disco_122.png", "giro_disco_56.png", "relogio_24.png", "presente_64.png", "cpu_30.png", "ram_30.png")))
+          ("logo3d_40.png", "giro_disco_56.png", "relogio_24.png", "presente_64.png", "cpu_30.png", "ram_30.png")))
     check("saudação: muda com a hora e mostra a data em português", lambda: (lambda g: g(datetime(2026, 12, 23, 9))[0].startswith("Bom dia") and g(datetime(2026, 12, 23, 15))[0].startswith("Boa tarde")
           and g(datetime(2026, 12, 23, 22))[0].startswith("Boa noite") and g(datetime(2026, 12, 23, 9))[1] == "quarta, 23 de dezembro")(lambda n: App._greeting(type("A", (), {"_user_name": lambda s: "Erick"})(), n)))
     check("avisos: ícones 3D de ok, atenção, erro e informação existem", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_34.png"))) for k in ("check", "aviso", "erro", "info")))
@@ -198,15 +204,42 @@ def self_test():
             except FileNotFoundError: pass
         return winget_link_target(raw(pkg, good)) == good and not any(winget_link_target(f) for f in fake)
     check("segurança: programas do Windows pelo caminho completo e winget conferido", _tools)
+    def _why_failed():
+        """O histórico explica a falha: motivo guardado, execução antiga (só o log), desfazer pela metade; o que deu certo não ganha botão."""
+        log_text = "[22/12/2026 15:45:04] ── iniciando: x\n[22/12/2026 15:45:05] falhou      HKLM\\A\\b\n[22/12/2026 15:50:00] falhou      HKLM\\outro\n"
+        new = {"status": "partial", "at": "2026-12-29T13:00:00", "failures": [{"title": "Um", "msg": "Tempo limite excedido (90s).", "log": []}, {"title": "Dois", "msg": "zzz", "log": []}]}
+        old = {"status": "failed", "label": "Y", "at": "2026-12-22T15:45:04", "summary": "0 de 2 ajustes concluídos.\nNão concluídos:\n• Um\n• Dois"}
+        nxt = {"at": "2026-12-22T15:45:41"}
+        a, b, c = action_failures(new), action_failures(old, [old, nxt], log_text), action_failures(old, [], "")
+        single = action_failures({**old, "summary": "Aplicação executada, mas a validação não confirmou o novo estado. ok"}, [], "")
+        undo = action_failures({"status": "partially_restored", "undo_failures": ["bloqueado   A|x: existe uma alteração posterior ainda ativa"]})
+        return ([x["title"] for x in a] == ["Um", "Dois"] and "demorou" in a[0]["why"] and "não reconhece" in a[1]["why"]
+                and b[0]["title"] == "Um, Dois" and b[0]["details"] == ["falhou      HKLM\\A\\b"] and "não deixou gravar" in b[0]["why"]
+                and "ainda não guardava" in c[0]["why"] and "valor antigo" in single[0]["why"] and "mais nova" in undo[0]["fix"]
+                and action_failures({"status": "interrupted"}) and not any(action_failures({"status": s}) for s in ("completed", "restored", "running", "cancelled")))
+    check("histórico: explica por que uma execução falhou", _why_failed)
     check("segurança: pacote de suporte sem a pasta e o nome do usuário", lambda: "%USERPROFILE%" in anonymize(os.path.join(os.path.expanduser("~"), "x.txt")) and os.path.expanduser("~") not in anonymize(os.path.expanduser("~")))
     check("busca: lupa 3D da barra lateral existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "icons3d", "buscar_26.png"))))
-    check("velocímetro: imagem do disco existe", lambda: os.path.isfile(resource_path(os.path.join("assets", "velocimetro_disco.png"))))
+    def _ring():
+        """Metade do anel: direita acesa, esquerda apagada, centro vazio; em 100 fecha."""
+        r = Ring(60, 24, 6, "#000000", "#101010"); head = len(b"P6 60 60 255\n")
+        px = lambda data, x, y: tuple(data[head + (y * 60 + x) * 3:][:3])
+        half, full, none = r.draw(50, "#FFFFFF"), r.draw(100, "#FFFFFF"), r.draw(0, "#FFFFFF")
+        return (half.startswith(b"P6 60 60 255\n") and len(half) == head + 60 * 60 * 3 and px(half, 54, 30) == (255,) * 3 and px(half, 5, 30) == (16,) * 3 and px(half, 30, 30) == (0,) * 3
+                and px(full, 5, 30) == (255,) * 3 and px(none, 54, 30) == (16,) * 3)
+    check("Início: anel da nota enche até o valor certo", _ring if THEME != "contrast" else lambda: True)
+    check("Início: palavra e cor da nota", lambda: [score_level(n)[0] for n in (100, 90, 89, 70, 69, 50, 49, 0)] == ["Ótimo", "Ótimo", "Bom", "Bom", "Regular", "Regular", "Precisa de atenção", "Precisa de atenção"]
+          and score_level(94)[1] == C["ok"] and score_level(60)[1] == C["warn"] and score_level(10)[1] == C["risk"])
     check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))
           for k in ("inicio", "painel", "desempenho", "jogos", "rede", "servicos", "inicializacao", "drivers", "sistema", "limpeza", "restauracao", "disco",
                     "ferramentas", "atualizar", "busca", "ram", "analise", "check", "cpu", "gpu", "wifi", "ethernet", "bluetooth", "audio", "camera",
                     "mouse", "teclado", "usb", "impressora", "placa", "loja") for n in (34, 36, 40, 46)))
     check("visual: dois secundários na mesma linha não ficam iguais", lambda: _two_buttons() == ("info", "tertiary"))
-    check("visual: psicologia das cores (vermelho principal, azul só lê, verde devolve)", lambda: C["primary"] == C["ember"] and App.BTN_STYLES["info"][2:] == (C["blue"], C["blue"]) and App.BTN_STYLES["go"][3] == C["ok"])
+    check("visual: cor com significado (verde melhora, azul só olha, amarelo pensa, vermelho é atenção)", lambda: [App.BTN_STYLES[k][3] for k in ("go", "apply", "info", "caution", "danger")]
+          == [C["ok"], C["ok"], C["blue"], C["warn"], C["risk"]] and C["primary"] == C["ember"] and all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"sinal_{k}_{n}.png"))) for k in "gbyr" for n in (20, 48)))
+    _by = {t.id: t for t in build_tasks()}
+    check("visual: coluna de cada ajuste pela segurança dele", lambda: [task_safety(_by[i], False) for i in ("visualfx", "power", "sysmain", "hibernate", "network", "cleantemp")] == ["g", "g", "y", "r", "r", "g"]
+          and task_safety(_by["power"], True) == task_safety(_by["power"], None) == "y")
     # Programas desatualizados (winget)
     _wg_pt = ("Nome          ID            Versão   Disponível Origem\r\n"
               "-----------------------------------------------------------\r\n"
@@ -418,6 +451,11 @@ def self_test():
     check("rede: média, variação e perda dos pings", lambda: summarize_pings([10, 20, 10], 1) == {"avg": 13, "jitter": 10, "loss": 25}
           and summarize_pings([], 0)["loss"] == 100 and summarize_pings([], 20) == {"avg": None, "jitter": 0, "loss": 100})
     _gw = lambda loss: {"avg": 2, "jitter": 1, "loss": loss}
+    check("inicialização: coluna de cada programa", lambda: [startup_advice({"name": n, "value": v}) for n, v in (("Steam", r'"C:\Steam\steam.exe" -silent'), ("SecurityHealth", r"C:\Windows\system32\SecurityHealthSystray.exe"),
+          ("RtkAudUService", r'"C:\x\RtkAudUService64.exe" -background'), ("Reset Tool", r"C:\x\r.exe"), ("MicrosoftEdgeAutoLaunch_1", r"C:\x\msedge.exe"))] == ["off", "keep", "keep", "ask", "off"])
+    check("drivers: BIOS e firmware pedem cuidado", lambda: [driver_needs_care(d) for d in ({"cls": "FIRMWARE"}, {"name": "X", "title": "ASUS BIOS 1.2"}, {"cls": "NET", "name": "Realtek PCIe"})] == [True, True, False])
+    check("rede: números com a cor certa", lambda: [t[:3] for t in network_tiles({"pings": {"roteador": {"avg": 2, "jitter": 1, "loss": 0}, "internet": {"avg": None, "jitter": None, "loss": 100}}, "dns_ms": 20, "mbps": None})]
+          == [("g", "Roteador", "2 ms"), ("r", "Internet", "—"), ("g", "DNS", "20 ms"), ("b", "Download", "—")] and network_tiles({"mbps": 5, "dns_ms": None})[1][0] == "y")
     check("rede: veredito aponta o culpado certo", lambda: network_verdict({"pings": {"roteador": _gw(80), "internet": _gw(100)}, "dns_ms": None})[0] == "err"
           and "roteador" in network_verdict({"pings": {"roteador": _gw(80), "internet": _gw(0)}, "dns_ms": 5})[1]
           and "nomes" in network_verdict({"pings": {"roteador": _gw(0), "internet": _gw(0)}, "dns_ms": None})[1]
@@ -715,12 +753,11 @@ def self_test():
     check("color interpolation", lambda: _lerp_color("#000000","#FFFFFF",0.5)=="#808080")
     check("JSON bytes roundtrip", lambda: _json_decode_value(_json_encode_value(b"\\x00\\x01abc"))==b"\\x00\\x01abc")
     check("memória simulada", lambda: isinstance(memory_status(), dict) and set(memory_status().keys()) >= {"load","total_mb","available_mb"})
-    check("liberação RAM retorna contrato", lambda: set(release_ram_memory().keys()) >= {"trimmed","before","after","freed_mb"})
     _src = _own_source()
     if _src is not None:
-        check("Painel é entrada padrão", lambda: 'self.show("painel")' in _src)
+        check("Início é entrada padrão", lambda: 'self.current_page = "inicio"' in _src)
     else:
-        checks.append(("Painel é entrada padrão: pulado (fonte indisponível — executável empacotado)", True))
+        checks.append(("Início é entrada padrão: pulado (fonte indisponível — executável empacotado)", True))
     if _src is not None:
         check("toast host some quando vazio", lambda: "self._hide_host()" in _src and "self.host.place_forget()" in _src)
         def run_tasks_keeps_console_closed():
@@ -799,7 +836,7 @@ def self_test():
     check("F-06 desligar integridade de memória não é oferecido", lambda: "vbs" not in _ids)
     check("F-07 perfil CS2 só com ajustes reversíveis", lambda: all(_ids[i].reversible for i in CS2_PROFILE if i in _ids))
     check("F-07 rede, privacidade e limpeza profunda não são 'Seguro'", lambda: all(_ids[i].level!="Seguro" for i in ("network","privacy","cleansystem")))
-    check("F-03 texto do botão não promete desfazer a limpeza", lambda: "não voltam" in ONE_CLICK_UNDO_NOTE)
+    check("F-03 texto do botão não promete desfazer a limpeza", lambda: any("não voltam" in p for p in ONE_CLICK_PROMISES))
     if SIM: check("F-10 sem leitura do Windows Update, o cache não é apagado", lambda: wu_busy() is True)
 
     # Parser de drivers e matching

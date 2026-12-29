@@ -17,6 +17,28 @@ def _ps_json_list(script, timeout=90, env=None):
     return True, [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
 
 # --------------------------------------------------------------------------
+# Peças do PC (tela Painel): uma leitura só, porque roda toda vez que o programa abre
+# --------------------------------------------------------------------------
+HARDWARE_PS = r"""
+$ErrorActionPreference='SilentlyContinue'
+$c=Get-CimInstance Win32_Processor | Select-Object -First 1; $os=Get-CimInstance Win32_OperatingSystem; $pc=Get-CimInstance Win32_ComputerSystem
+$m=Get-CimInstance Win32_PhysicalMemory | Select-Object -First 1; $d=Get-PhysicalDisk | Select-Object -First 1
+$u=Get-CimInstance Win32_UserAccount -Filter ("Name='" + ($env:USERNAME -replace "'","''") + "' AND LocalAccount=True") | Select-Object -First 1
+[pscustomobject]@{ cpu=[string]$c.Name; cores=[string]$c.NumberOfCores; gpus=@(Get-CimInstance Win32_VideoController | Where-Object { $_.Name } | ForEach-Object { [string]$_.Name })
+  ram=[double]$pc.TotalPhysicalMemory; ram_code=[int]$m.SMBIOSMemoryType; os=[string]$os.Caption; build=[string]$os.BuildNumber
+  disk=[string]$d.MediaType; disk_model=[string]$d.FriendlyName; user=[string]$u.FullName } | ConvertTo-Json -Compress
+"""
+
+def hardware_info(row):
+    """Linha do HARDWARE_PS no formato que as telas usam. O que o Windows não informou fica vazio."""
+    text = lambda key: " ".join(str(row.get(key) or "").split())
+    gpus = row.get("gpus") or []; gpus = [gpus] if isinstance(gpus, str) else gpus
+    return {"cpu": text("cpu"), "cores": text("cores"), "gpu": " · ".join(gpus), "ram": f"{row['ram'] / 1024 ** 3:.0f} GB" if row.get("ram") else "",
+            "ram_type": {20: "DDR", 21: "DDR2", 24: "DDR3", 26: "DDR4", 34: "DDR5"}.get(row.get("ram_code"), ""),
+            "os": text("os") or platform.platform(), "os_ver": text("build") or "—", "disk": text("disk"), "disk_model": text("disk_model"),
+            "user": text("user") or os.getenv("USERNAME", "")}
+
+# --------------------------------------------------------------------------
 # Dispositivos com problema
 # --------------------------------------------------------------------------
 # Códigos do Gerenciador de Dispositivos (ConfigManagerErrorCode). 24 e 45 = aparelho não conectado agora: não é defeito.
@@ -420,6 +442,19 @@ def network_verdict(res):
     if net["loss"] >= 5 or (gw and gw["loss"] >= 5): return "warn", "Há perda de pacotes: em jogos e chamadas isso vira travadas."
     if (net["jitter"] or 0) >= 30 or (net["avg"] or 0) >= 100: return "warn", "A conexão funciona, mas oscila. Em jogos, prefira cabo ao Wi-Fi."
     return "ok", "A conexão está estável."
+
+def network_tiles(r):
+    """Os números do teste de rede: [(cor, nome, número, legenda)]. Sem medida de download não é falha (rede de empresa costuma bloquear o site do teste)."""
+    grade = lambda bad, warn: "r" if bad else "y" if warn else "g"
+    out = []
+    for key, label in (("roteador", "Roteador"), ("internet", "Internet")):
+        p = r.get("pings", {}).get(key)
+        if p: out.append((grade(p["loss"] >= 50, p["loss"] >= 5 or (p["jitter"] or 0) >= 30 or (p["avg"] or 0) >= 100), label, "—" if p["avg"] is None else f"{p['avg']} ms",
+                          "não respondeu" if p["avg"] is None else f"{p['loss']}% de perda, variação de {p['jitter']} ms"))
+    dns, mb = r.get("dns_ms"), r.get("mbps")
+    out.append((grade(dns is None, (dns or 0) >= 300), "DNS", "—" if dns is None else f"{dns} ms", "não respondeu" if dns is None else "para achar os sites"))
+    out.append(("b", "Download", "—", "não deu para medir" + (f": {r['mbps_err']}" if r.get("mbps_err") else "")) if mb is None else (grade(False, mb < 10), "Download", f"{mb:g} Mbps", "velocidade medida agora"))
+    return out
 
 NET_REPAIR_STEPS = [(["netsh", "winsock", "reset"], "Winsock"), (["netsh", "int", "ip", "reset"], "TCP/IP"), (["ipconfig", "/flushdns"], "cache de DNS")]
 
