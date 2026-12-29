@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Aplica, confere e desfaz de verdade tudo o que o PC Turbo muda como administrador.
 Só roda no Windows descartável do GitHub (Actions): em outro PC ele se recusa, porque mexe em serviços, energia e registro."""
-import json, os, subprocess, sys, tempfile, time, traceback
+import json, os, shutil, subprocess, sys, tempfile, time, traceback
 if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
     raise SystemExit("Este teste só roda no Windows descartável do GitHub. Nada foi feito.")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -35,6 +35,7 @@ def regs(t): return {(p, n): G("reg_get_typed")(p, n) for p, n, _, _ in t.ops}
 def task(t):
     before = regs(t), scm(), delayed(), power(); aid = J.begin_action(t.title); was = t.check() if t.check else None
     ok, msg = t.apply(log); J.end_action(aid); state = t.check() if t.check else None
+    if t.id == "cs2cfg" and not G("cs2_dir")(): return not ok and "não foi encontrado" in msg, msg   # sem o jogo, o certo é avisar
     if not t.reversible: return ok and state is not False, (was, msg, state)
     undone = J.undo_action(aid, log); time.sleep(2); after = regs(t), scm(), delayed(), power()
     diff = [k for k in before[0] if before[0][k] != after[0][k]] + [f"{n}: {before[1][n]} -> {after[1].get(n)}" for n in before[1] if before[1][n].split("/")[0] != (after[1].get(n) or "/").split("/")[0]
@@ -62,7 +63,8 @@ def winget_cycle():
     out = run(G("winget_uninstall_cmd")(pid)); time.sleep(6); return a and len(up) == 1 and len(left[0]) == 1 and not left[1] and again and out and not inst(), (a, up, failed, [len(x) for x in left], again, out)
 
 def install_cycle():
-    exe = os.path.join(tempfile.mkdtemp(), "PC_Turbo_6.exe"); open(exe, "wb").write(b"MZ" + b"0" * 5000); g = G("install_app").__globals__; old = g["running_exe"]; g["running_exe"] = lambda: exe
+    exe = os.path.join(tempfile.mkdtemp(), "PC_Turbo_6.exe"); shutil.copy(sys.executable, exe);   # um .exe de verdade: o Windows recusa atalho para arquivo inválido
+    g = G("install_app").__globals__; old = g["running_exe"]; g["running_exe"] = lambda: exe
     try: ok = G("install_app")(True, log)[0]
     finally: g["running_exe"] = old
     lnk = [os.path.join(G("start_menu_dir")(), "PC Turbo.lnk"), os.path.join(G("desktop_dir")(), "PC Turbo.lnk")]; made = [os.path.isfile(x) for x in lnk]; reg = G("reg_get")(G("UNINSTALL_KEY"), "DisplayName")[1]

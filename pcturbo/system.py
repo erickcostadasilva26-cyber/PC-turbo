@@ -163,8 +163,11 @@ def svc_start_type(name):
 def svc_set_start(name, value):
     """Pelo sc config: só gravar no registro não chega ao Windows antes de reiniciar (o serviço reativado não ligava). O registro fica de reserva."""
     key = rf"HKLM\SYSTEM\CurrentControlSet\Services\{name}"
-    mode = {2: "delayed-auto" if reg_get(key, "DelayedAutostart")[1] == 1 else "auto", 3: "demand", 4: "disabled"}.get(value)
-    if mode and run(["sc", "config", name, "start=", mode], timeout=25)[0] == 0 and svc_start_type(name) == value: return True
+    delayed = reg_get(key, "DelayedAutostart")[1] == 1
+    mode = {2: "delayed-auto" if delayed else "auto", 3: "demand", 4: "disabled"}.get(value)
+    if mode and run(["sc", "config", name, "start=", mode], timeout=25)[0] == 0 and svc_start_type(name) == value:
+        if delayed: reg_set(key, "DelayedAutostart", "dword", 1)   # o sc zera a marca ao desligar; sem ela, desfazer traria o serviço de volta sem o atraso
+        return True
     return reg_set(key, "Start", "dword", value)
 
 def svc_start(name):

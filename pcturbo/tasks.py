@@ -221,7 +221,7 @@ def build_tasks():
     t.append(Task("visualfx", "✨", "Interface sem animações", "desempenho", "Desliga animações, sombras e transparência da área de trabalho.", ["Coloca os efeitos visuais no modo de melhor desempenho"], a_, c_, admin=False, level="Seguro", why="A transparência é desenhada pela GPU a cada quadro.", gain=(1, 4), ops=VFX_OPS))
 
     SYSMAIN_OPS = [(PREFETCH, "EnablePrefetcher", "dword", 0), (PREFETCH, "EnableSuperfetch", "dword", 0)]
-    a_, sys_c = reg_ops(SYSMAIN_OPS, "Prefetch e Superfetch desligados.")
+    sys_a, sys_c = reg_ops(SYSMAIN_OPS, "Prefetch e Superfetch desligados.")
     def c_(): return sys_c() and svc_start_type("SysMain") in (None, 4)   # religado em Serviços: deixa de estar aplicado
     def sysmain_apply(log):
         cur=svc_start_type("SysMain")
@@ -231,7 +231,7 @@ def build_tasks():
             code,_=run(["sc","stop","SysMain"],timeout=30)
             if code!=0: log(f"atenção     SysMain: sc stop retornou {code}")
             if svc_start_type("SysMain")!=4: return False,"A validação do SysMain não confirmou a desativação."
-        return a_(log)
+        return sys_a(log)   # nome próprio: "a_" muda a cada ajuste abaixo, e aqui valia o último (teclas de acessibilidade)
     t.append(Task("sysmain", "💾", "Desligar o SysMain (Superfetch)", "desempenho", "Para o serviço que fica lendo o disco para adivinhar o que você vai abrir.", ["Desativa o serviço SysMain"], sysmain_apply, c_, level="Avançado", why="Em SSD ele só gera acesso a disco em segundo plano.", gain=(0, 2)))
 
     def hibernate_apply(log):

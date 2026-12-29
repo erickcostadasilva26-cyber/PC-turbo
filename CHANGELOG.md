@@ -17,6 +17,7 @@
 - Rede: a medição antiga some depois do reparo.
 - Programas da Store com serviço de fundo, como o ChatGPT: "Já fechei, terminar" também para esse serviço, que segurava a versão antiga mesmo com o programa fechado.
 - Serviços: religar e desfazer valem na hora. Antes o Windows só percebia depois de reiniciar, e a impressão não voltava.
+- "Desligar o SysMain" aplicava, por engano, o ajuste das teclas de acessibilidade no lugar de parte do seu.
 - Mouse, animações e teclas de acessibilidade: valem na hora, sem sair da conta.
 - Perfil multimídia: usa 10%, o menor valor que o Windows aceita. O 0 de antes era ignorado, por isso o ajuste pode aparecer para aplicar de novo.
 - Drivers: sem internet, dizia "em dia". Agora avisa que não deu para pesquisar.
