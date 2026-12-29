@@ -1,5 +1,24 @@
 # O que mudou no PC Turbo
 
+## 6.6.0 — dezembro de 2026
+
+**Novidades**
+- Placa de vídeo: tela nova no menu, que mostra os ajustes da marca do seu PC (NVIDIA, AMD ou Intel): telemetria, tarefas em segundo plano, gravação da NVIDIA, painel que abre sozinho e ULPS da AMD. Todos têm Reverter. Também corrige tela piscando (MPO), limpa o cache de sombreadores e reinicia o driver de vídeo. Dá para marcar vários ajustes e aplicar ou reverter de uma vez.
+- O histórico de desfazer agora também guarda tarefas agendadas do Windows.
+- Diagnóstico: "Consertos rápidos" para som que sumiu, Bluetooth que não conecta, Microsoft Store que não abre e Windows Update travado. Cada um explica o que faz e pergunta antes. "Impressão travada" agora fica junto deles.
+
+**Mudanças**
+- Sistema, Diagnóstico, Limpeza, Programas, Rede e Restauração: as seções ficam lado a lado, até 3 por linha conforme o tamanho da janela. Seção com lista de resultados usa a linha inteira, e textos e botões descem de linha em vez de cortar.
+- Telas de cartões: a última linha se divide por igual e não deixa mais espaço vazio no canto.
+
+**Correções**
+- Placa de vídeo: o modo de desempenho máximo só aparece em placa NVIDIA (em AMD não fazia nada), e o agendamento por hardware só em placa que aceita.
+- Telas com cartões lado a lado: cartão pequeno não estica mais até a altura do grande; os pequenos se empilham ao lado dele.
+- Corrigido em janela pequena ou com texto aumentado: velocímetro e textos cortados no Início, nota e cartões cortados no Painel, e textos cortados em Serviços e Drivers.
+- Corrigido: a janela podia travar quando a altura da tela ficava no limite de precisar da barra de rolagem.
+- Menu lateral: em tela baixa (notebook de 768 px) o último item não fica mais cortado ao abrir.
+- Inicialização: programas com espaço no caminho (OpenVPN, Lightshot) agora mostram o próprio ícone.
+
 ## 6.5.0 — dezembro de 2026
 
 **Novidades**

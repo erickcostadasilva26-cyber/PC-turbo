@@ -481,6 +481,159 @@ def fix_print_queue(log):
 
 
 # --------------------------------------------------------------------------
+# Consertos rápidos: som, Bluetooth, Microsoft Store e Windows Update
+# --------------------------------------------------------------------------
+# Cada script escreve UMA linha com o resultado (ver parse_quick_fix). Serviço que alguém deixou "Desativado" não é ligado
+# escondido: pode ter sido de propósito, ou regra da empresa. O conserto para e diz qual é.
+_FIX_HEAD = r"""
+function Desativados($nomes) { @($nomes | Where-Object { $s = Get-Service $_ -ErrorAction SilentlyContinue; $s -and [string]$s.StartType -eq 'Disabled' }) }
+"""
+
+SOUND_FIX_PS = _FIX_HEAD + r"""
+$svc = 'AudioEndpointBuilder','Audiosrv'
+$off = Desativados $svc; if ($off) { "DISABLED=$($off -join ', ')"; exit }
+try { foreach ($s in 'Audiosrv','AudioEndpointBuilder') { Stop-Service $s -Force -ErrorAction SilentlyContinue } }
+finally { foreach ($s in $svc) { Start-Service $s -ErrorAction SilentlyContinue } }
+$bad = @($svc | Where-Object { (Get-Service $_ -ErrorAction SilentlyContinue).Status -ne 'Running' })
+if ($bad) { "NOSTART=$($bad -join ', ')"; exit }
+if (@(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue).Count) { 'OK' } else { 'NODEVICE' }
+"""
+
+# O adaptador em si fica no USB, PCI ou ACPI; os outros itens da classe Bluetooth são os aparelhos pareados.
+BLUETOOTH_FIX_PS = _FIX_HEAD + r"""
+$a = @(Get-PnpDevice -Class Bluetooth -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match '^(USB|PCI|ACPI)\\' })
+if (-not $a) { 'NODEVICE'; exit }
+$svc = @('bthserv','BthAvctpSvc' | Where-Object { Get-Service $_ -ErrorAction SilentlyContinue })
+$off = Desativados $svc; if ($off) { "DISABLED=$($off -join ', ')"; exit }
+try {
+  foreach ($s in 'BthAvctpSvc','bthserv') { Stop-Service $s -Force -ErrorAction SilentlyContinue }
+  foreach ($d in $a) { & pnputil.exe /restart-device $d.InstanceId | Out-Null; if ($LASTEXITCODE -eq 3010) { $reboot = $true } }
+} finally { Start-Sleep -Seconds 2; foreach ($s in $svc) { Start-Service $s -ErrorAction SilentlyContinue } }
+if ((Get-Service bthserv -ErrorAction SilentlyContinue).Status -ne 'Running') { 'NOSTART=bthserv'; exit }
+if ($reboot) { 'REBOOT' } else { 'OK' }
+"""
+
+# wsreset limpa só o cache da loja (contas e apps ficam) e abre a loja no fim.
+STORE_FIX_PS = _FIX_HEAD + r"""
+$off = Desativados 'InstallService','AppXSvc','ClipSVC'; if ($off) { "DISABLED=$($off -join ', ')"; exit }
+if (-not (Get-AppxPackage Microsoft.WindowsStore)) {
+  $m = Get-AppxPackage -AllUsers Microsoft.WindowsStore | Select-Object -First 1
+  if ($m) { Add-AppxPackage -DisableDevelopmentMode -Register (Join-Path $m.InstallLocation 'AppxManifest.xml') -ErrorAction SilentlyContinue }
+  if (-not (Get-AppxPackage Microsoft.WindowsStore)) { 'NODEVICE'; exit }
+}
+Get-Process WinStore.App -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+$p = Start-Process wsreset.exe -WindowStyle Hidden -PassThru
+if ($p.WaitForExit(120000)) { 'OK' } else { 'SLOW' }
+"""
+
+# Troca as pastas de download e de assinaturas por novas (o Windows recria). As antigas só são apagadas depois que os serviços voltam;
+# se a troca falha no meio, a antiga volta para o lugar.
+WU_FIX_PS = _FIX_HEAD + r"""
+$svc = 'cryptsvc','bits','wuauserv'
+$off = Desativados $svc; if ($off) { "DISABLED=$($off -join ', ')"; exit }
+if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
+    (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')) { 'PENDING'; exit }
+if (Get-Process TiWorker -ErrorAction SilentlyContinue) { 'BUSY'; exit }
+$sd = Join-Path $env:SystemRoot 'SoftwareDistribution'; $cr = Join-Path $env:SystemRoot 'System32\catroot2'
+$feito = $false
+try {
+  foreach ($s in 'UsoSvc','wuauserv','bits','cryptsvc') { Stop-Service $s -Force -ErrorAction SilentlyContinue }
+  foreach ($d in $sd, $cr) {
+    if (Test-Path -LiteralPath "$d.pcturbo") { Remove-Item -LiteralPath "$d.pcturbo" -Recurse -Force -ErrorAction SilentlyContinue }
+    for ($i = 0; $i -lt 5; $i++) {
+      try { Rename-Item -LiteralPath $d "$(Split-Path $d -Leaf).pcturbo" -ErrorAction Stop; if ($d -eq $sd) { $feito = $true }; break }
+      catch { foreach ($s in 'wuauserv','bits','cryptsvc') { Stop-Service $s -Force -ErrorAction SilentlyContinue }; Start-Sleep -Seconds 2 }
+    }
+  }
+} finally { foreach ($s in $svc + 'UsoSvc') { Start-Service $s -ErrorAction SilentlyContinue } }
+$bad = @($svc | Where-Object { (Get-Service $_).Status -ne 'Running' -and $_ -ne 'bits' -and $_ -ne 'wuauserv' })
+foreach ($s in 'bits','wuauserv') { try { Start-Service $s -ErrorAction Stop } catch { $bad += $s } }
+if ($bad) {
+  foreach ($d in $sd, $cr) { if ((Test-Path -LiteralPath "$d.pcturbo") -and -not (Test-Path -LiteralPath $d)) { Rename-Item -LiteralPath "$d.pcturbo" (Split-Path $d -Leaf) -ErrorAction SilentlyContinue } }
+  "NOSTART=$($bad -join ', ')"; exit
+}
+if (-not $feito) { 'LOCKED'; exit }
+foreach ($d in $sd, $cr) { Remove-Item -LiteralPath "$d.pcturbo" -Recurse -Force -ErrorAction SilentlyContinue }
+'OK'
+"""
+
+# Só placas de verdade (PCI): as virtuais, de acesso remoto, ficam de fora.
+VIDEO_FIX_PS = r"""
+$g = @(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\*' -and [string]$_.Status -eq 'OK' })
+if (-not $g) { 'NODEVICE'; exit }
+$bad = $false
+foreach ($d in $g) { & pnputil.exe /restart-device $d.InstanceId | Out-Null; if ($LASTEXITCODE -eq 3010) { $reboot = $true } elseif ($LASTEXITCODE -ne 0) { $bad = $true } }
+Start-Sleep -Seconds 4
+foreach ($d in $g) { if ([string](Get-PnpDevice -InstanceId $d.InstanceId -ErrorAction SilentlyContinue).Status -ne 'OK') { & pnputil.exe /enable-device $d.InstanceId | Out-Null; $reboot = $true } }
+if ($reboot) { 'REBOOT' } elseif ($bad) { 'FAIL' } else { 'OK' }
+"""
+
+GPU_INFO_PS = r"""
+@(Get-CimInstance Win32_VideoController | ForEach-Object { [pscustomobject]@{ name=[string]$_.Name; version=[string]$_.DriverVersion; date=$(if ($_.DriverDate) { $_.DriverDate.ToString('dd/MM/yyyy') } else { '' }) } }) | ConvertTo-Json -Compress
+"""
+
+def read_gpus():
+    ok, rows = _ps_json_list(GPU_INFO_PS, timeout=60)
+    return {"ok": ok, "items": [r for r in rows if r.get("name")]}
+
+QUICK_FIXES = {
+    "som": {"icon": "audio", "chip": ("#402A16", "warn"), "title": "Som que sumiu", "button": "Consertar o som", "script": SOUND_FIX_PS, "timeout": 120,
+            "desc": "Para quando o PC fica mudo, o microfone para ou a caixa de som não aparece. Reinicia o sistema de som do Windows.",
+            "confirm": "O som para por alguns segundos. Chamadas e gravações abertas podem ficar mudas até você abrir o programa de novo.",
+            "ok": "Som reiniciado. Se continuar mudo, confira a saída escolhida no ícone de volume.",
+            "NODEVICE": "O som foi reiniciado, mas o Windows não achou nenhuma placa de som. Procure o driver na tela Drivers."},
+    "bluetooth": {"icon": "bluetooth", "chip": ("#1B3350", "blue"), "title": "Bluetooth que não conecta", "button": "Consertar o Bluetooth", "script": BLUETOOTH_FIX_PS, "timeout": 180,
+                  "desc": "Para quando o fone, o mouse ou o controle não aparece ou não conecta. Reinicia o Bluetooth; os aparelhos pareados continuam salvos.",
+                  "confirm": "Tudo que usa Bluetooth desconecta por alguns segundos. Se o seu mouse ou teclado é Bluetooth, ele para e volta sozinho.",
+                  "ok": "Bluetooth reiniciado. Desligue e ligue o aparelho para ele conectar de novo.",
+                  "NODEVICE": "O Windows não achou Bluetooth neste PC. Se deveria ter, ligue-o no teclado ou na BIOS, ou procure o driver na tela Drivers."},
+    "loja": {"icon": "loja", "chip": ("#123528", "ok"), "title": "Microsoft Store que não abre", "button": "Consertar a loja", "script": STORE_FIX_PS, "timeout": 300,
+             "desc": "Para quando a loja não abre ou o download trava. Limpa só o cache dela: sua conta e seus aplicativos continuam.",
+             "confirm": "A loja fecha, limpa o cache e abre de novo no fim. Leva até 2 minutos.",
+             "ok": "Cache da loja limpo. Ela abre sozinha no fim.",
+             "NODEVICE": "A Microsoft Store não está instalada neste PC, e o Windows não tem uma cópia para recuperar."},
+    "atualizacoes": {"icon": "atualizar", "chip": ("#2E1F42", "secondary"), "title": "Windows Update travado", "button": "Consertar as atualizações", "script": WU_FIX_PS, "timeout": 600,
+                     "desc": "Para quando a atualização fica parada em uma porcentagem ou dá sempre o mesmo erro. Apaga os downloads pela metade e começa do zero.",
+                     "confirm": "O que já foi baixado e não instalado é baixado de novo, e a lista de histórico de atualizações do Windows recomeça vazia. As atualizações instaladas continuam. Isso não tem desfazer.",
+                     "ok": "Windows Update limpo. Agora use Procurar atualizações, em Atualizações do Windows."},
+    "video": {"icon": "gpu", "chip": ("#123528", "ok"), "title": "Imagem travada ou com falhas", "button": "Reiniciar o driver de vídeo", "script": VIDEO_FIX_PS, "timeout": 120,
+              "desc": "Para quando a imagem trava, pisca ou fica com defeito depois de um jogo. Reinicia a placa de vídeo sem reiniciar o PC.",
+              "confirm": "A tela apaga por alguns segundos e volta. Feche antes os jogos e os editores de vídeo ou 3D: eles podem fechar sozinhos, e o que não foi salvo se perde.",
+              "ok": "Driver de vídeo reiniciado.",
+              "NODEVICE": "O Windows não achou nenhuma placa de vídeo funcionando com driver próprio. Procure o driver na tela Drivers."},
+}
+
+def parse_quick_fix(out):
+    """(resultado, detalhe) da última linha conhecida: OK, REBOOT, NODEVICE, SLOW, PENDING, BUSY, LOCKED, DISABLED=serviços, NOSTART=serviços. Senão FAIL."""
+    for line in reversed((out or "").splitlines()):
+        m = re.fullmatch(r"(OK|REBOOT|NODEVICE|SLOW|PENDING|BUSY|LOCKED)|(DISABLED|NOSTART)=([\w ,.-]+)", line.strip())
+        if m: return (m.group(1), "") if m.group(1) else (m.group(2), m.group(3).strip())
+    return "FAIL", ""
+
+def quick_fix_message(key, status, detail=""):
+    """(texto, "ok" ou "warn") para mostrar no cartão."""
+    f = QUICK_FIXES[key]
+    if status == "OK": return f["ok"], "ok"
+    return f.get(status) or {
+        "REBOOT": "Feito, mas o Windows pede para reiniciar o PC para terminar.",
+        "SLOW": "A limpeza demorou mais que o normal e continua em segundo plano. Espere a loja abrir.",
+        "PENDING": "O Windows está esperando reiniciar para terminar uma atualização. Reinicie o PC e tente de novo. Nada foi mudado.",
+        "BUSY": "O Windows está instalando uma atualização agora. Espere terminar e tente de novo; se ficar horas assim, reinicie o PC. Nada foi mudado.",
+        "LOCKED": "O Windows não soltou os arquivos da atualização. Reinicie o PC e tente de novo.",
+        "DISABLED": f"Este serviço do Windows está desativado: {detail}. Reative em Serviços e tente de novo. Nada foi mudado.",
+        "NOSTART": f"O serviço não voltou a ligar: {detail}. Reinicie o PC.",
+    }.get(status, "Não deu para consertar. Veja o Registro."), "warn"
+
+def run_quick_fix(key, log):
+    f = QUICK_FIXES[key]
+    code, out = ps(f["script"], timeout=f["timeout"])
+    if code == -2:   # tempo esgotado: o PowerShell foi encerrado sem passar pelo finally, e os serviços podem ter ficado parados
+        ps("foreach ($s in 'AudioEndpointBuilder','Audiosrv','bthserv','cryptsvc','bits','wuauserv') { Start-Service $s -ErrorAction SilentlyContinue }", timeout=90)
+    log(f"{f['title']}: código {code} {(out or '').strip()[-300:]}")
+    return parse_quick_fix(out)
+
+
+# --------------------------------------------------------------------------
 # Saúde da bateria (notebooks) — powercfg /batteryreport, só leitura
 # --------------------------------------------------------------------------
 def parse_battery_report(xml_text):

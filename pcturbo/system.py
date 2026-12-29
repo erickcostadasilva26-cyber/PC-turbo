@@ -248,6 +248,63 @@ def disable_services(services):
         return all(svc_start_type(n)==4 for n in present)
     return _apply,_check
 
+# --------------------------------------------------------------------------
+# Tarefas agendadas
+# --------------------------------------------------------------------------
+def sched_root(): return os.path.join(os.getenv("WINDIR") or r"C:\Windows", "System32", "Tasks")
+def sched_task_file(path): return os.path.join(sched_root(), *path.strip("\\").split("\\"))
+
+def sched_enabled(xml_bytes):
+    """Lê do arquivo da tarefa se ela está ligada (o texto do schtasks muda com o idioma do Windows)."""
+    text = xml_bytes.decode("utf-16" if xml_bytes[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
+    m = re.search(r"<Settings>(.*?)</Settings>", text, re.S)
+    return not (m and re.search(r"<Enabled>\s*false\s*</Enabled>", m.group(1), re.I))
+
+def sched_find(patterns):
+    """{caminho: ligada?} das tarefas cujo nome bate com algum padrão. As da Microsoft nunca entram."""
+    root = sched_root(); out = {}
+    for folder, dirs, names in os.walk(root):
+        if folder == root: dirs[:] = [d for d in dirs if d.lower() != "microsoft"]
+        for n in names:
+            if not any(fnmatch.fnmatch(n.lower(), p.lower()) for p in patterns): continue
+            full = os.path.join(folder, n)
+            try:
+                with open(full, "rb") as f: out["\\" + os.path.relpath(full, root).replace(os.sep, "\\")] = sched_enabled(f.read())
+            except OSError: pass
+    return out
+
+def sched_set_enabled(path, on): return run(["schtasks", "/Change", "/TN", path, "/ENABLE" if on else "/DISABLE"], timeout=30)[0] == 0
+
+def vendor_ops(services=(), sched=(), regs=None):
+    """Ajuste de fabricante: serviços [(nome, tipo de início)], tarefas agendadas [padrões] e registro (função que devolve as opções deste PC).
+    Só mexe no que existe. check() devolve None quando não há nada aqui para mudar."""
+    def regs_now(): return regs() if regs else []
+    def _apply(log):
+        changed = failures = 0
+        for path, name, kind, value in regs_now():
+            existed, cur = reg_get(path, name)
+            if existed and cur == value: continue
+            JOURNAL.record_reg(path, name, kind, value); ok = reg_set(path, name, kind, value)
+            log(("aplicado    " if ok else "falhou      ") + f"{path}\\{name}"); changed += ok; failures += not ok
+        for name, target in services:
+            cur = svc_start_type(name)
+            if cur is None or cur == target or cur == 4: continue   # já desativado continua desativado
+            JOURNAL.record_service(name, cur); ok = svc_set_start(name, target)
+            if ok and target == 4: run(["sc", "stop", name], timeout=25)
+            log(("aplicado    " if ok else "falhou      ") + f"serviço {name}"); changed += ok; failures += not ok
+        for path, on in sched_find(sched).items() if sched else ():
+            if not on: continue
+            JOURNAL.record_schtask(path); ok = sched_set_enabled(path, False)
+            log(("desligada   " if ok else "falhou      ") + f"tarefa {path}"); changed += ok; failures += not ok
+        if failures: return False, f"{changed} mudanças feitas; {failures} falharam."
+        return True, f"{changed} {'mudança feita' if changed == 1 else 'mudanças feitas'}." if changed else "Nada precisou ser mudado neste PC."
+    def _check():
+        done = [cur[0] and cur[1] == v for p, n, _, v in regs_now() for cur in [reg_get(p, n)]]
+        done += [cur in (target, 4) for name, target in services for cur in [svc_start_type(name)] if cur is not None]
+        if sched: done += [not on for on in sched_find(sched).values()]
+        return all(done) if done else None
+    return _apply, _check
+
 def reg_ops(ops,done_msg):
     def _apply(log):
         failures=0

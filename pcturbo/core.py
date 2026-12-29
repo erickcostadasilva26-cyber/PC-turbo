@@ -2,8 +2,10 @@
 """Base: constantes, comandos do Windows (run/ps), registro, histórico (Journal), favoritos e preferências."""
 
 import ctypes
+import fnmatch
 import hashlib
 import hmac
+import itertools
 import locale
 import json
 import math
@@ -32,7 +34,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.5.0"
+VERSION = "6.6.0"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -353,6 +355,14 @@ def reg_del_value(path, name):
         return True
     except OSError: return False
 
+def reg_key_exists(path):
+    if SIM: return False
+    hive, sub = split_path(path)
+    if hive not in HIVES: return False
+    try:
+        with winreg.OpenKey(HIVES[hive], sub, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY): return True
+    except OSError: return False
+
 def reg_subkeys(path):
     if SIM: return []
     hive, sub = split_path(path)
@@ -582,6 +592,11 @@ class Journal:
         key=service.lower()
         if not self._has('service',key): self._append({'kind':'service','key':key,'service':service,'old':old_start,'at':datetime.now().isoformat(timespec='seconds')})
 
+    def record_schtask(self,path):
+        """Tarefa agendada que estava ligada e vai ser desligada."""
+        key=path.lower()
+        if not self._has('schtask',key): self._append({'kind':'schtask','key':key,'path':path,'at':datetime.now().isoformat(timespec='seconds')})
+
     def record_power(self,old_guid,settings=None):
         if not self._has('power','scheme'):
             self._append({'kind':'power','key':'scheme','old':old_guid,'settings':settings or [],'at':datetime.now().isoformat(timespec='seconds')})
@@ -626,6 +641,11 @@ class Journal:
             from .system import svc_set_start   # import tardio: system importa core
             ok=svc_set_start(e['service'],int(e['old']))
             log(f"{'restaurado  ' if ok else 'falhou      '}serviço {e.get('service')}"); return ok
+        if kind=='schtask':
+            from .system import sched_task_file, sched_set_enabled
+            if not os.path.isfile(sched_task_file(e['path'])): log(f"ignorado    tarefa {e['path']}: não existe mais"); return True   # driver reinstalado ou removido
+            ok=sched_set_enabled(e['path'],True)
+            log(f"{'restaurado  ' if ok else 'falhou      '}tarefa {e['path']}"); return ok
         if kind=='power':
             old=e.get('old'); ok=True
             if old: ok=run(['powercfg','/setactive',old])[0]==0

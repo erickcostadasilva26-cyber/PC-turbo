@@ -50,10 +50,11 @@ def startup_items():
 def startup_executable(command):
     """Extrai o primeiro executável de um comando Run sem executar o programa."""
     text = os.path.expandvars(str(command or "")).strip()
-    match = re.match(r'^\s*"([^"\r\n]+?\.exe)"|^\s*([^\s"\r\n]+?\.exe)', text, re.I)
-    if not match: return ""
-    path = os.path.expandvars(match.group(1) or match.group(2)).strip()
-    return path if os.path.isfile(path) else ""
+    quoted = re.match(r'"([^"\r\n]+?\.exe)"', text, re.I)
+    if quoted: return quoted.group(1).strip() if os.path.isfile(quoted.group(1).strip()) else ""
+    for m in re.finditer(r"\.exe(?=\s|$)", text, re.I):   # sem aspas o caminho pode ter espaço: C:\\Program Files\\x\\app.exe --opção
+        if os.path.isfile(text[:m.end()]): return text[:m.end()]
+    return ""
 
 def startup_icon_file(command):
     """Extrai o ícone associado ao .exe usando o Windows e mantém cache PNG."""
@@ -132,6 +133,7 @@ PAGE_SYNONYMS = {
     "programas": "apps aplicativos instalar desinstalar remover winget atualizar backup formatar",
     "desempenho": "otimizacoes performance acelerar rapido lento energia processador",
     "jogos": "game games fps cs2 counter strike gamer jogar",
+    "gpu": "gpu video nvidia amd radeon geforce intel placa grafica driver",
     "rede": "internet wifi ping latencia dns conexao",
     "servicos": "services telemetria segundo plano",
     "inicializacao": "startup boot ligar programas que abrem com o windows",
@@ -167,6 +169,12 @@ def build_search_items(tasks, services):
             ("limpeza", "Cache de navegadores e programas", "Limpeza", "limpeza", "cache navegador chrome edge firefox discord spotify teams steam limpar recibo"),
             ("limpeza", "O que ocupa espaço", "Limpeza", "disco", "espaco cheio pasta grande arquivo grande"),
             ("limpeza", "Arquivos duplicados", "Limpeza", "copias", "duplicado repetido copia igual"),
+            ("diagnostico", "Som que sumiu", "Diagnóstico", "audio", "som audio mudo sem som microfone caixa fone conserto consertar"),
+            ("diagnostico", "Bluetooth que não conecta", "Diagnóstico", "bluetooth", "bluetooth fone mouse controle parear conectar conserto consertar"),
+            ("diagnostico", "Microsoft Store que não abre", "Diagnóstico", "loja", "loja store wsreset aplicativo download conserto consertar"),
+            ("diagnostico", "Windows Update travado", "Diagnóstico", "atualizar", "windows update atualizacao travada parada erro 0x8 conserto consertar"),
+            ("gpu", "Imagem travada ou com falhas", "Placa de vídeo", "gpu", "reiniciar driver de video tela piscando preta travada artefato"),
+            ("gpu", "Cache de sombreadores", "Placa de vídeo", "limpeza", "shader shaders cache jogo travando limpar"),
             ("diagnostico", "Impressão travada", "Diagnóstico", "impressora", "impressora fila travada imprimir spooler documento preso"),
             ("sistema", "Saúde da bateria", "Sistema", "bateria", "bateria notebook carga autonomia ciclos desgaste capacidade"),
             ("sistema", "Velocidade do disco", "Sistema", "disco", "velocidade disco leitura gravacao ssd hd benchmark rapido lento mb/s"),

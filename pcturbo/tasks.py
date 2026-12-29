@@ -8,7 +8,7 @@ from .system import *  # noqa: F401,F403
 # --------------------------------------------------------------------------
 GROUPS = [
     ("inicio", "", "Início"), ("painel", "", "Painel"), ("diagnostico", "", "Diagnóstico"), ("desempenho", "", "Otimizações"), ("jogos", "", "Jogos"),
-    ("rede", "", "Rede"), ("servicos", "", "Serviços"), ("inicializacao", "", "Inicialização"),
+    ("gpu", "", "Placa de vídeo"), ("rede", "", "Rede"), ("servicos", "", "Serviços"), ("inicializacao", "", "Inicialização"),
     ("drivers", "", "Drivers"), ("programas", "", "Programas"), ("sistema", "", "Sistema"), ("limpeza", "", "Limpeza"),
     ("restauracao", "", "Restauração"),
 ]
@@ -20,7 +20,7 @@ class Task:
         self.admin = admin; self.level = level; self.reboot = reboot; self.reversible = reversible
         self.why = why; self.gain = gain; self.gain_note = gain_note
         self.ops = list(ops); self.cmds = list(cmds); self.services = list(services)
-        self.paths = list(paths); self.wont = list(wont); self.revert = revert; self.state = None
+        self.paths = list(paths); self.wont = list(wont); self.revert = revert; self.state = None; self.checked = False
     def gain_label(self):
         if self.gain_note: return self.gain_note
         hi=self.gain[1]
@@ -50,6 +50,111 @@ CONTENT = r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManage
 SEARCH = r"HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings"
 
 
+GPU_CLASS = r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+GPU_BRANDS = (("nvidia", r"nvidia|geforce|quadro"), ("amd", r"\bamd\b|radeon|\bati\b"), ("intel", r"intel"))
+
+def gpu_brand(text): return next((b for b, rx in GPU_BRANDS if re.search(rx, str(text or ""), re.I)), None)
+
+def gpu_adapters():
+    """Chaves do registro das placas de vídeo instaladas: [(caminho, marca)]."""
+    paths = [GPU_CLASS + "\\" + s for s in reg_subkeys(GPU_CLASS) if re.fullmatch(r"\d{4}", s)]
+    return [(p, gpu_brand(reg_get(p, "DriverDesc")[1])) for p in paths]
+
+def hags_supported():
+    """O driver aceita agendamento por hardware? Pergunta ao próprio Windows (o mesmo dado que mostra a opção em Configurações).
+    True, False ou None se não deu para saber."""
+    if SIM or not IS_WIN: return None
+    U = ctypes.c_uint32
+    class Info(ctypes.Structure): _fields_ = [("h", U), ("luid", U * 2), ("sources", U), ("precise", U)]
+    class Enum(ctypes.Structure): _fields_ = [("n", U), ("items", ctypes.POINTER(Info))]
+    class Query(ctypes.Structure): _fields_ = [("h", U), ("type", U), ("data", ctypes.c_void_p), ("size", U)]
+    try:
+        gdi = ctypes.windll.gdi32; items = (Info * 32)(); e = Enum(32, items)
+        if gdi.D3DKMTEnumAdapters2(ctypes.byref(e)) != 0: return None
+        answers = []
+        for a in items[:e.n]:
+            caps = U(0); q = Query(a.h, 70, ctypes.cast(ctypes.byref(caps), ctypes.c_void_p), 4)   # 70 = KMTQAITYPE_WDDM_2_7_CAPS; bit 0 = HwSchSupported
+            if gdi.D3DKMTQueryAdapterInfo(ctypes.byref(q)) == 0: answers.append(bool(caps.value & 1))
+            gdi.D3DKMTCloseAdapter(ctypes.byref(U(a.h)))
+        return any(answers) if answers else None
+    except (AttributeError, OSError): return None   # Windows antigo, sem essas funções
+
+def _amd_startup_regs():
+    """Supressão de ruído da AMD abrindo com o Windows: desliga do mesmo jeito que o Gerenciador de Tarefas."""
+    from .inventory import RUN_KEYS, STARTUP_APPROVED, startup_is_disabled, startup_flag_bytes   # import tardio: inventory importa tasks
+    out = []
+    for loc in RUN_KEYS:
+        if not reg_get(loc, "AMDNoiseSuppression")[0]: continue
+        path = STARTUP_APPROVED[loc]
+        out.append((path, "AMDNoiseSuppression", "binary", reg_get(path, "AMDNoiseSuppression")[1] if startup_is_disabled(loc, "AMDNoiseSuppression") else startup_flag_bytes(False)))
+    return out
+
+def _ulps_regs():
+    return [(p, "EnableUlps", "dword", 0) for p, brand in gpu_adapters() if brand == "amd" and reg_get(p, "EnableUlps")[0]]
+
+SHADOWPLAY = r"HKCU\Software\NVIDIA Corporation\Global\ShadowPlay\NVSPCAPS"
+def _shadowplay_regs():   # os valores existem depois que a sobreposição foi aberta uma vez
+    return [(SHADOWPLAY, n, "binary", bytes(4)) for n in ("IsShadowPlayEnabled", "IsShadowPlayEnabledUser") if reg_get(SHADOWPLAY, n)[0]]
+
+NVIDIA_KEY = r"HKLM\SOFTWARE\NVIDIA Corporation"
+def _nvidia_telemetry_regs():
+    if not reg_key_exists(NVIDIA_KEY): return []
+    return [(NVIDIA_KEY + r"\NvControlPanel2\Client", "OptInOrOutPreference", "dword", 0)] + [
+        (NVIDIA_KEY + r"\Global\FTS", n, "dword", 0) for n in ("EnableRID44231", "EnableRID64640", "EnableRID66610")]
+
+INTEL_APPS = r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData"
+def _intel_panel_regs():
+    """O painel da Intel é um app da Store: o "abrir com o Windows" dele é o valor State (1 = desligado pelo usuário)."""
+    out = []
+    for app in reg_subkeys(INTEL_APPS):
+        if not app.lower().startswith("appup.intelgraphics"): continue
+        for t in reg_subkeys(f"{INTEL_APPS}\\{app}"):
+            path = f"{INTEL_APPS}\\{app}\\{t}"; ok, v = reg_get(path, "State")
+            if ok: out.append((path, "State", "dword", v if v in (0, 1) else 1))
+    return out
+
+def gpu_tasks(brands):
+    """Ajustes da tela Placa de vídeo para as marcas presentes, mais os que valem para qualquer uma."""
+    out = []
+    def add(brand, tid, icon, title, summary, details, why, ops, **kw):
+        if brand and brand not in brands: return
+        a, c = ops
+        out.append(Task(tid, icon, title, "gpu", summary, details, a, c, level="Avançado", why=why, gain=(0, 1), gain_note=kw.pop("note", "menos coisas em segundo plano"), ops=kw.pop("ops_list", ()), **kw))
+    add("nvidia", "nv_telemetry", "🔒", "NVIDIA: menos telemetria", "Desliga as tarefas, o serviço e as opções de envio de dados de uso da NVIDIA.",
+        ["Desliga as tarefas agendadas NvTmRep e NvTmMon", "Desativa o serviço NvTelemetryContainer, se existir", "Marca a opção de não enviar dados do Painel de Controle da NVIDIA"],
+        "O driver, o painel e o G-Sync continuam iguais. Uma parte da telemetria fica dentro do próprio driver e não dá para desligar por aqui.",
+        vendor_ops([("NvTelemetryContainer", 4)], ["NvTmRep*", "NvTmMon*"], _nvidia_telemetry_regs))
+    add("nvidia", "nv_extras", "⏱", "NVIDIA: sem tarefas extras", "Desliga as tarefas agendadas do NVIDIA app e do GeForce Experience.",
+        ["Desliga a procura diária de driver, a atualização de perfis e o inicializador do NVIDIA app"],
+        "Você deixa de receber sozinho o aviso de driver novo e os perfis de jogos novos: abra o NVIDIA app de vez em quando, ou use a tela Drivers.",
+        vendor_ops([], ["NvDriverUpdateCheckDaily*", "NvProfileUpdater*", "NvBatteryBoostCheckOnLogon*", "NvNodeLauncher*", "NVIDIA GeForce Experience SelfUpdate*", "NVIDIA App SelfUpdate*", "NvAppUpdate*"]))
+    add("nvidia", "nv_overlay", "🎥", "NVIDIA: sem gravação em segundo plano", "Desliga a sobreposição (Alt+Z) e a gravação instantânea da NVIDIA.",
+        ["Desliga o ShadowPlay para o seu usuário"], "Gravar o tempo todo usa a placa de vídeo e o disco enquanto você joga. Não aplique se você grava seus jogos pelo Alt+Z.",
+        vendor_ops(regs=_shadowplay_regs), reboot=True, note="menos trabalho para a placa durante o jogo")
+    add("amd", "amd_telemetry", "🔒", "AMD: sem telemetria e programas extras", "Desliga o envio de dados de uso da AMD, os atualizadores extras e a supressão de ruído que abre com o Windows.",
+        ["Desliga as tarefas do AMD User Experience Program, do AMD Link e do instalador", "Desativa o serviço AUEPLauncher", "Impede a supressão de ruído da AMD de abrir com o Windows"],
+        "O driver, o Adrenalin e o FreeSync continuam funcionando.",
+        vendor_ops([("AUEPLauncher", 4)], ["AUEP*", "*User Experience Program*", "AMDLinkUpdate*", "AMDInstallLauncher*"], _amd_startup_regs))
+    add("amd", "amd_panel", "🪟", "AMD: Adrenalin não abre sozinho", "O painel Adrenalin e a gravação deixam de abrir junto com o Windows.",
+        ["Desliga as tarefas StartCN, StartCNBM e StartDVR"], "Atalhos, gravação e perfis por jogo do Adrenalin só funcionam depois que você abrir o painel.",
+        vendor_ops([], ["StartCN", "StartCNBM", "StartDVR"]))
+    add("amd", "amd_events", "⚙", "AMD: External Events em manual", "O serviço AMD External Events só liga quando algum programa pedir.",
+        ["Muda o serviço AMD External Events Utility para Manual"], "Não aplique se o seu monitor tem FreeSync: ele depende deste serviço.",
+        vendor_ops([("AMD External Events Utility", 3)]), reboot=True)
+    add("amd", "amd_ulps", "⚡", "AMD: placa sem sono profundo (ULPS)", "Impede a placa AMD dedicada de desligar quando está parada.",
+        ["Grava EnableUlps = 0 nas placas AMD que têm essa opção"], "Ajuda em notebook com duas placas AMD e em CrossFire, quando a placa trava ao acordar. Gasta um pouco mais de energia.",
+        vendor_ops(regs=_ulps_regs), reboot=True, note="menos travadinhas ao acordar a placa")
+    add("intel", "intel_telemetry", "🔒", "Intel: sem telemetria", "Desliga o Intel Computing Improvement Program, que envia dados de uso.",
+        ["Desativa os serviços ESRV_SVC_QUEENCREEK e SystemUsageReportSvc_QUEENCREEK", "Desliga as tarefas agendadas deles"], "O driver e o painel da Intel continuam iguais.",
+        vendor_ops([("ESRV_SVC_QUEENCREEK", 4), ("SystemUsageReportSvc_QUEENCREEK", 4)], ["IntelSURQC*", "USER_ESRV_SVC_QUEENCREEK*"]))
+    add("intel", "intel_panel", "🪟", "Intel: painel não abre com o Windows", "O painel de gráficos da Intel deixa de abrir junto com o Windows.",
+        ["Desliga a inicialização do Intel Graphics Command Center para o seu usuário"], "Ele continua instalado e abre quando você clicar.", vendor_ops(regs=_intel_panel_regs), admin=False)
+    mpo = [(r"HKLM\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode", "dword", 5)]
+    add(None, "mpo", "🖥", "Corrigir tela piscando (MPO)", "Desliga a sobreposição de planos do Windows, que em alguns PCs causa piscadas e tela preta rápida.",
+        ["Grava OverlayTestMode = 5, o mesmo ajuste que a NVIDIA publica"], "Use só se a tela pisca ou trava em vídeos, navegador ou jogos em janela. Sem esses sintomas, deixe como está: desligar pode aumentar o atraso em jogos em janela.",
+        reg_ops(mpo, "MPO desligado. Reinicie o PC para valer."), reboot=True, ops_list=mpo, note="corrige piscadas; não aumenta FPS")
+    return out
+
 def build_tasks():
     t = []
     def unpark_apply(log):
@@ -68,32 +173,11 @@ def build_tasks():
         return ac==100 and dc==100
     t.append(Task("unpark", "🧠", "Desafogar núcleos da CPU (Unpark)", "desempenho", "Impede que o Windows desative núcleos do processador.", ["Define o mínimo de núcleos estacionados em 100%"], unpark_apply, unpark_check, level="Seguro", why="O Windows estaciona núcleos da CPU para economizar energia.", gain=(2, 5)))
 
-    def gpu_max_apply(log):
-        base=r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
-        found=failures=0
-        for sub in reg_subkeys(base):
-            path=base+"\\"+sub
-            ok,desc=reg_get(path,"DriverDesc")
-            if not ok or not re.search(r"NVIDIA|AMD|Radeon",str(desc or ""),re.I): continue
-            for name,value in (("PerfLevelSrc",2222),("PowerMizerEnable",1),("PowerMizerLevel",0)):
-                JOURNAL.record_reg(path,name,"dword",value)
-                if not reg_set(path,name,"dword",value): failures+=1
-            found+=1; log(f"GPU ajustada: {desc}")
-        if not found: return False,"Nenhum adaptador NVIDIA/AMD compatível foi encontrado."
-        if failures: return False,f"{found} adaptador(es) encontrados, mas {failures} alterações falharam."
-        return True,f"{found} adaptador(es) gráfico(s) configurado(s)."
-    def gpu_max_check():
-        base=r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
-        found=0; checked=0
-        for sub in reg_subkeys(base):
-            path=base+"\\"+sub; ok,desc=reg_get(path,"DriverDesc")
-            if not ok or not re.search(r"NVIDIA|AMD|Radeon",str(desc or ""),re.I): continue
-            found+=1
-            vals=[reg_get(path,n) for n in ("PerfLevelSrc","PowerMizerEnable","PowerMizerLevel")]
-            if all(v[0] and v[1]==want for v,want in zip(vals,(2222,1,0))): checked+=1
-        if found==0: return None
-        return checked==found
-    t.append(Task("gpumax", "🎮", "GPU em Modo de Desempenho Máximo", "desempenho", "Força a placa de vídeo a operar em modo de desempenho máximo.", ["Altera o registro das placas NVIDIA/AMD para PowerMizer nível 0"], gpu_max_apply, gpu_max_check, level="Avançado", why="Placas reduzem o clock em baixa carga; forçar desempenho elimina essa latência.", gain=(1, 4)))
+    # São opções do driver da NVIDIA. Até a 6.5.0 iam também para placas AMD, onde não fazem nada.
+    def gpu_max_regs():
+        return [(p, n, "dword", v) for p, brand in gpu_adapters() if brand == "nvidia" for n, v in (("PerfLevelSrc", 2222), ("PowerMizerEnable", 1), ("PowerMizerLevel", 0))]
+    gpu_max_apply, gpu_max_check = vendor_ops(regs=gpu_max_regs)
+    t.append(Task("gpumax", "🎮", "NVIDIA em Modo de Desempenho Máximo", "gpu", "Força a placa NVIDIA a operar em modo de desempenho máximo.", ["Altera o registro das placas NVIDIA para PowerMizer nível 0"], gpu_max_apply, gpu_max_check, level="Avançado", why="Placas reduzem o clock em baixa carga; forçar desempenho elimina essa latência, com mais consumo e calor.", gain=(1, 4)))
 
     t.append(Task("power", "⚡", "Plano de energia máximo", "desempenho", "Libera o processador para trabalhar na frequência mais alta o tempo todo.", ["Ativa o plano Desempenho Máximo", "Desliga a suspensão seletiva das portas USB"], power_max, power_check, level="Seguro", why="No plano Equilibrado o Windows derruba a frequência do processador.", gain=(0, 4)))
 
@@ -128,8 +212,9 @@ def build_tasks():
     t.append(Task("fgpriority", "🎯", "Prioridade para a janela ativa", "desempenho", "O jogo em foco recebe fatias maiores de processador.", ["Grava uma única chave de registro com o valor 0x26"], a_, c_, level="Seguro", why="0x26 usa fatias curtas e triplica a fatia da janela em foco.", gain=(1, 3), ops=FG_OPS))
 
     HAGS_OPS = [(GRAPHICS_DRV, "HwSchMode", "dword", 2)]
-    a_, c_ = reg_ops(HAGS_OPS, "Agendamento de GPU por hardware ativado.")
-    t.append(Task("hags", "🖥", "Agendamento de GPU por hardware", "desempenho", "Deixa a própria GPU gerenciar sua fila de trabalho.", ["Grava HwSchMode = 2"], a_, c_, level="Seguro", reboot=True, why="A própria GPU assume o agendamento, tirando carga do processador.", gain=(0, 5), ops=HAGS_OPS))
+    a_, hags_on = reg_ops(HAGS_OPS, "Agendamento de GPU por hardware ativado.")
+    def c_(): return True if hags_on() else (None if hags_supported() is False else False)   # placa sem suporte: não aparece nem conta na nota
+    t.append(Task("hags", "🖥", "Agendamento de GPU por hardware", "gpu", "Deixa a própria GPU gerenciar sua fila de trabalho.", ["Grava HwSchMode = 2"], a_, c_, level="Seguro", reboot=True, why="A própria GPU assume o agendamento, tirando carga do processador.", gain=(0, 5), ops=HAGS_OPS))
 
     VFX_OPS = [(VISUALFX, "VisualFXSetting", "dword", 2), (DESKTOP, "UserPreferencesMask", "binary", bytes.fromhex("9012038010000000")), (DESKTOP, "MenuShowDelay", "sz", "0"), (EXPLORER_ADV, "TaskbarAnimations", "dword", 0), (EXPLORER_ADV, "ListviewAlphaSelect", "dword", 0), (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", "dword", 0), (r"HKCU\Software\Microsoft\Windows\DWM", "EnableAeroPeek", "dword", 0)]
     a_, c_ = reg_ops(VFX_OPS, "Animações e transparências desligadas.")
@@ -172,7 +257,7 @@ def build_tasks():
 
     MM_OPS = [(SYSPROFILE, "SystemResponsiveness", "dword", 0), (MMCSS_GAMES, "GPU Priority", "dword", 8), (MMCSS_GAMES, "Priority", "dword", 6), (MMCSS_GAMES, "Scheduling Category", "sz", "High"), (MMCSS_GAMES, "SFIO Priority", "sz", "High"), (MMCSS_GAMES, "Affinity", "dword", 0), (MMCSS_GAMES, "Background Only", "sz", "False"), (MMCSS_GAMES, "Clock Rate", "dword", 10000)]
     a_, c_ = reg_ops(MM_OPS, "Perfil multimídia do Windows ajustado para jogos.")
-    t.append(Task("mmcss", "🎚", "Perfil multimídia para jogos", "jogos", "Reserva para o jogo a fatia de processamento guardada para tarefas de fundo.", ["Zera a reserva do sistema para segundo plano"], a_, c_, level="Seguro", why="Por padrão o Windows reserva parte da CPU para tarefas de fundo; o ajuste reduz essa reserva. O efeito varia por jogo e PC.", gain=(2, 6), ops=MM_OPS))
+    t.append(Task("mmcss", "🎚", "Perfil multimídia para jogos", "jogos", "Dá prioridade ao jogo no processador e na placa de vídeo, e reserva para ele a fatia guardada para tarefas de fundo.", ["Zera a reserva do sistema para segundo plano"], a_, c_, level="Seguro", why="Por padrão o Windows reserva parte da CPU para tarefas de fundo; o ajuste reduz essa reserva. O efeito varia por jogo e PC.", gain=(2, 6), ops=MM_OPS))
 
     t.append(Task("cs2prio", "🔫", "Prioridade permanente para o CS2", "jogos", "Faz o cs2.exe sempre iniciar em prioridade alta.", ["Define prioridade alta de processador para cs2.exe"], cs2_priority, cs2_priority_check, level="Seguro", why="As chaves fazem o Windows aplicar a prioridade sozinho.", gain=(1, 4)))
     t.append(Task("cs2cfg", "📄", "Criar autoexec do CS2", "jogos", "Grava um autoexec.cfg com limites de quadros e opções de rede.", ["Localiza o CS2 por todas as bibliotecas da Steam"], cs2_config, cs2_config_check, admin=False, level="Seguro", why="fps_max 0 tira o teto de quadros dentro da partida.", gain=(0, 5)))
@@ -231,6 +316,7 @@ def build_tasks():
     ACCESS_OPS = [(r"HKCU\Control Panel\Accessibility\StickyKeys", "Flags", "sz", "506"), (r"HKCU\Control Panel\Accessibility\ToggleKeys", "Flags", "sz", "58"), (r"HKCU\Control Panel\Accessibility\Keyboard Response", "Flags", "sz", "122")]
     a_, c_ = reg_ops(ACCESS_OPS, "Atalhos de acessibilidade desativados.")
     t.append(Task("stickykeys", "⌨", "Impedir pop-ups de acessibilidade no jogo", "jogos", "Segurar Shift/WASD pode abrir aviso de Teclas de Aderência na partida.", ["Desativa os atalhos automáticos de acessibilidade"], a_, c_, admin=False, level="Seguro", why="O aviso rouba o foco da janela do jogo.", gain=(0, 0), gain_note="evita perder o foco", ops=ACCESS_OPS))
+    t += gpu_tasks({b for _, b in gpu_adapters()})
     if CUSTOM.get("cleanup_folders"):
         t.append(Task("cleancustom", "📁", "Limpar minhas pastas", "limpeza", "Esvazia as pastas que você escolheu na tela Personalizar.",
                       [f"Apaga o CONTEÚDO de: {f['path']}" for f in CUSTOM["cleanup_folders"]], clean_custom, None, admin=False, level="Avançado",

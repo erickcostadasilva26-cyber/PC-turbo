@@ -15,9 +15,10 @@ A Windows 10 and 11 optimizer written in Python with Tkinter. It checks your PC,
 | Screen | What it is for |
 |---|---|
 | **Home and Dashboard** (Início, Painel) | PC score, CPU and memory usage, recommended actions and the **Speed up my PC** button |
-| **Diagnostics** (Diagnóstico) | Devices with errors, stuck print jobs, Microsoft Defender (status and quick scan), Windows updates, HTML report and support pack |
+| **Diagnostics** (Diagnóstico) | Devices with errors, quick fixes (sound, Bluetooth, Microsoft Store, Windows Update, stuck print jobs), Microsoft Defender (status and quick scan), Windows updates, HTML report and support pack |
 | **Optimizations** (Otimizações) | Reversible performance tweaks and **ready-made profiles** (Gaming, Work, Low-end PC) |
 | **Games** (Jogos) | High priority for any game (shown with the game's own icon), a Counter-Strike 2 profile, mouse and keyboard tweaks |
+| **Graphics card** (Placa de vídeo) | Reversible tweaks for the card's brand (NVIDIA, AMD, Intel): telemetry, background recording, vendor tasks; shader cache and driver restart |
 | **Network** (Rede) | Connection test (router, internet, packet loss, DNS and download) and network repair (Winsock, TCP/IP and DNS) |
 | **Services and Startup** (Serviços, Inicialização) | What runs in the background and what starts with Windows, explained before you turn anything off |
 | **Drivers** | Driver updates from Windows Update, matched to the right device, to update one or all |

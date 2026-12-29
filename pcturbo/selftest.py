@@ -103,7 +103,7 @@ def self_test():
     check("atualização: novidades do aviso vêm do CHANGELOG, sem a parte Projeto", lambda: release_notes(_chl, "6.3.0") == "Aviso de versão nova\nCores novas"
           and release_notes(_chl, "9.9.9") == "" and release_notes(_chl, "6.2.9") == "velho")
     check("menu: cada tela tem o ícone 3D nos dois tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "menu", f"{k}_{n}.png")))
-          for k in ("inicio", "painel", "diagnostico", "desempenho", "jogos", "rede", "servicos", "inicializacao", "drivers", "programas", "sistema", "limpeza", "restauracao") for n in (32, 40)))
+          for k in ("inicio", "painel", "diagnostico", "desempenho", "jogos", "gpu", "rede", "servicos", "inicializacao", "drivers", "programas", "sistema", "limpeza", "restauracao") for n in (32, 40)))
     check("ícones 3D: cada otimização tem o ícone do que ela mexe", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{task_icon(t)}_{n}.png")))
           for t in build_tasks() for n in (34, 36, 40, 46)) and task_icon(next(t for t in build_tasks() if t.id == "xbox")) == "xbox")
     check("gráficos: curva suave passa pelos pontos", lambda: (lambda P: P[0] == (0, 0) and P[-1] == (20, 5) and (10, 10) in P and len(P) == 9)(smooth_points([(0, 0), (10, 10), (20, 5)])))
@@ -148,7 +148,7 @@ def self_test():
     check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))
           for k in ("inicio", "painel", "desempenho", "jogos", "rede", "servicos", "inicializacao", "drivers", "sistema", "limpeza", "restauracao", "disco",
                     "ferramentas", "atualizar", "busca", "ram", "analise", "check", "cpu", "gpu", "wifi", "ethernet", "bluetooth", "audio", "camera",
-                    "mouse", "teclado", "usb", "impressora", "placa") for n in (34, 36, 40, 46)))
+                    "mouse", "teclado", "usb", "impressora", "placa", "loja") for n in (34, 36, 40, 46)))
     check("visual: dois secundários na mesma linha não ficam iguais", lambda: _two_buttons() == ("info", "tertiary"))
     check("visual: psicologia das cores (vermelho principal, azul só lê, verde devolve)", lambda: C["primary"] == C["ember"] and App.BTN_STYLES["info"][2:] == (C["blue"], C["blue"]) and App.BTN_STYLES["go"][3] == C["ok"])
     # Programas desatualizados (winget)
@@ -261,6 +261,21 @@ def self_test():
             return ok and "pulado: o programa estava aberto" in text and gone[0] in text and len(list_receipts(rec)) == RECEIPTS_KEPT and "2020" not in list_receipts(rec)[0]
     check("cache de programas: apaga só o cache da prévia, pula programa aberto, não segue link e guarda recibo", _app_caches)
     check("ícone de programa: cabe no quadro sem cortar as bordas", lambda: all(size - 2 <= -(-w * z // s) <= size for w in (32, 48, 256) for size in (22, 24, 26, 28, 32) for z, s in [icon_scale(w, size)]) and icon_scale(32, 32) == (1, 1))
+    def _pack():
+        """Cartões pequenos se empilham ao lado do grande; iguais continuam em linhas; nenhum some nem se repete."""
+        h = [396, 150, 150, 180, 180, 190, 190]; bands = pack_cards(h, 3)
+        flat = sorted(i for b in bands for c in b for i in c)
+        worst = max((max(sum(h[i] for i in c) for c in b) - sum(h[i] for i in c)) / len(c) for b in bands for c in b)
+        return (flat == list(range(7)) and worst < 60 and pack_cards([200] * 5, 3) == [[[0], [1], [2]], [[3], [4]]] and pack_cards([200] * 4, 2) == [[[0], [1]], [[2], [3]]]
+                and pack_cards([260, 120, 130], 2) == [[[0], [1, 2]]] and pack_cards([90], 3) == [[[0]]] and pack_cards([], 3) == [])
+    check("seções lado a lado: cartão pequeno não estica até a altura do grande", _pack)
+    check("seções lado a lado: linhas equilibradas e lista grande na linha inteira", lambda: section_rows([(c, False) for c in "abcde"], 3) == [["a", "b", "c"], ["d", "e"]]
+          and section_rows([(c, False) for c in "abcd"], 3) == [["a", "b"], ["c", "d"]] and section_rows([("a", False), ("B", True), ("c", False), ("d", False)], 2) == [["a"], ["B"], ["c", "d"]] and section_rows([], 3) == [])
+    def _exe_paths():
+        with tempfile.TemporaryDirectory() as td:
+            exe = os.path.join(td, "Com Espaço", "app.exe"); os.makedirs(os.path.dirname(exe)); open(exe, "w").close()
+            return all(startup_executable(c) == exe for c in (exe, exe + " --opened", f'"{exe}" -silent')) and startup_executable(exe[:-7] + "outro.exe -x") == ""
+    check("inicialização: acha o programa mesmo com espaço no caminho e sem aspas", _exe_paths)
     check("cache de programas: nenhuma pasta com dados pessoais", lambda: all(p.rsplit("/", 1)[-1] in CHROMIUM_CACHE + FIREFOX_CACHE + VSCODE_EXTRA + ("Data",) for a in CACHE_APPS for p in a[4]))
     _rep = build_report_html({"app": APP, "version": VERSION, "when": "hoje", "computer": "PC<b>", "info": {"cpu": "Intel <script>x</script>"},
                               "metrics": {"free_gb": 10, "uptime_h": 5}, "devices": [{"name": "<img src=x>", "why": "a", "tip": "b", "code": 28, "kind": "driver"}],
@@ -349,6 +364,62 @@ def self_test():
     check("rede: velocidade e erro do download", lambda: parse_download("BYTES=10000000;SECS=8.0") == (10.0, "") and parse_download("BYTES=10;SECS=8")[0] is None
           and parse_download("ERR=Proxy  bloqueou")[1] == "Proxy bloqueou" and "erro 403" in parse_download("ERR=HTTP=403")[1] and parse_download("") == (None, "o teste não respondeu"))
     check("rede: reparo só roda netsh e ipconfig fixos", lambda: [c[0][0] for c in NET_REPAIR_STEPS] == ["netsh", "netsh", "ipconfig"])
+    check("consertos rápidos: lê o resultado", lambda: parse_quick_fix("lixo\nOK\n") == ("OK", "") and parse_quick_fix("DISABLED=bits, wuauserv") == ("DISABLED", "bits, wuauserv")
+          and parse_quick_fix("NOSTART=Audiosrv\r\n") == ("NOSTART", "Audiosrv") and parse_quick_fix("OK depois") == ("FAIL", "") and parse_quick_fix(None) == ("FAIL", ""))
+    check("consertos rápidos: todo resultado tem mensagem própria e só OK é verde", lambda: all(
+        (lambda t, c: t and (c == "ok") == (s == "OK") and ("Veja o Registro" in t) == (s == "FAIL"))(*quick_fix_message(k, s, "x"))
+        for k in QUICK_FIXES for s in ("OK", "REBOOT", "NODEVICE", "SLOW", "PENDING", "BUSY", "LOCKED", "DISABLED", "NOSTART", "FAIL") if s != "NODEVICE" or "NODEVICE" in QUICK_FIXES[k]))
+    check("consertos rápidos: param se o serviço estiver desativado e religam o que pararam", lambda: all("DISABLED=" in f["script"] and f["script"].index("DISABLED=") < f["script"].index("Stop-") for f in QUICK_FIXES.values() if "Stop-" in f["script"])
+          and all("finally" in QUICK_FIXES[k]["script"] for k in ("som", "bluetooth", "atualizacoes")))
+    check("placa de vídeo: reconhece a marca", lambda: [gpu_brand(x) for x in ("NVIDIA GeForce RTX 3060", "AMD Radeon(TM) Graphics", "Intel(R) UHD Graphics 630", "Microsoft Basic Display Adapter", None)] == ["nvidia", "amd", "intel", None, None])
+    check("placa de vídeo: só mostra a marca presente, e nada entra no botão Acelerar", lambda: [t.id for t in gpu_tasks({"intel"})] == ["intel_telemetry", "intel_panel", "mpo"]
+          and {t.id for t in gpu_tasks({"nvidia", "amd", "intel"})} == {"nv_telemetry", "nv_extras", "nv_overlay", "amd_telemetry", "amd_panel", "amd_events", "amd_ulps", "intel_telemetry", "intel_panel", "mpo"} and all(t.level == "Avançado" and t.reversible and t.id not in ONE_CLICK_IDS for t in gpu_tasks({"nvidia", "amd", "intel"})))
+    def _vendor():
+        """Aplica e desfaz um ajuste de fabricante com serviço, tarefa e registro de mentira."""
+        with tempfile.TemporaryDirectory() as td:
+            root = os.path.join(td, "Tasks"); reg, svc, cmds = {("K", "a"): 7}, {"SvcA": 2, "SvcOff": 4}, []
+            def task(rel, on, enc="utf-16"):
+                p = os.path.join(root, *rel.split("/")); os.makedirs(os.path.dirname(p), exist_ok=True)
+                open(p, "wb").write(f"<Task><Triggers><LogonTrigger><Enabled>false</Enabled></LogonTrigger></Triggers><Settings><Enabled>{'true' if on else 'false'}</Enabled></Settings></Task>".encode(enc))
+            for rel, on in (("NvTmRep_X", True), ("Sub/NvTmMon", True), ("NvTmRepVelha", False), ("Outra", True), ("Microsoft/NvTmRep_MS", True)): task(rel, on)
+            def fake_run(args, timeout=90, encoding=None, env=None):
+                cmds.append(args)
+                if args[0] == "schtasks": task(args[3].strip("\\").replace("\\", "/"), args[4] == "/ENABLE")
+                return 0, ""
+            names = {"sched_root": lambda: root, "run": fake_run, "reg_get": lambda p, n: ((p, n) in reg, reg.get((p, n))), "reg_get_typed": lambda p, n: ((p, n) in reg, reg.get((p, n)), 4),
+                     "reg_set": lambda p, n, k, v: reg.__setitem__((p, n), v) or True, "reg_set_raw": lambda p, n, k, v: reg.__setitem__((p, n), v) or True, "reg_del_value": lambda p, n: reg.pop((p, n), None) is not None,
+                     "svc_start_type": svc.get, "svc_set_start": lambda n, v: svc.__setitem__(n, v) or True}
+            old = {n: globals()[n] for n in names}; j = Journal.__new__(Journal); j.entries, j.actions, j.current_action, j._key = [], [], None, ("teste", b"k" * 32); j.save = lambda: True; oldj = JOURNAL
+            try:
+                for n, f in names.items(): _setg(n, f)
+                _setg("JOURNAL", j)
+                ap, ck = vendor_ops([("SvcA", 4), ("SvcOff", 3), ("NaoTem", 4)], ["NvTmRep*", "NvTmMon*"], lambda: [("K", "a", "dword", 0), ("K", "b", "dword", 0)])
+                before = ck(); j.begin_action("t"); r = ap(lambda *_: None); mid = (ck(), dict(svc), dict(reg), sched_find(["*"])); n = len(j.entries)
+                again = ap(lambda *_: None); same = len(j.entries) == n
+                undone = j.undo_entries(j.task_entries("", "t"), lambda *_: None)
+                none = vendor_ops([("NaoTem", 4)], ["zzz*"])[1]()
+                return (before is False and r[0] and mid[0] is True and mid[1] == {"SvcA": 4, "SvcOff": 4} and mid[2] == {("K", "a"): 0, ("K", "b"): 0}
+                        and mid[3] == {"\\NvTmRep_X": False, "\\Sub\\NvTmMon": False, "\\NvTmRepVelha": False, "\\Outra": True} and same and "Nada" in again[1]
+                        and undone == (5, 0) and svc == {"SvcA": 2, "SvcOff": 4} and reg == {("K", "a"): 7} and sched_find(["*"]) == {"\\NvTmRep_X": True, "\\Sub\\NvTmMon": True, "\\NvTmRepVelha": False, "\\Outra": True}
+                        and none is None)
+            finally:
+                for n, f in old.items(): _setg(n, f)
+                _setg("JOURNAL", oldj)
+    def _amd_card():
+        """Numa AMD antiga: o ajuste da NVIDIA e o agendamento sem suporte não servem, e a supressão de ruído é desligada."""
+        run_key = r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run"; reg = {(run_key, "AMDNoiseSuppression"): "x.exe"}
+        names = {"gpu_adapters": lambda: [("P", "amd")], "reg_get": lambda p, n: ((p, n) in reg, reg.get((p, n))), "hags_supported": lambda: False}
+        old = {n: globals()[n] for n in names}
+        try:
+            for n, f in names.items(): _setg(n, f)
+            ts = {t.id: t for t in build_tasks()}; r1 = _amd_startup_regs()
+            reg[r1[0][0], r1[0][1]] = r1[0][3]; r2 = _amd_startup_regs()   # já desligado: continua igual, sem regravar
+            _setg("hags_supported", lambda: None); unknown = ts["hags"].check()
+            return ts["gpumax"].check() is None and unknown is False and len(r1) == 1 and r1[0][3][0] & 1 and r2 == r1 and "nv_telemetry" not in ts and "amd_ulps" in ts
+        finally:
+            for n, f in old.items(): _setg(n, f)
+    check("placa de vídeo: AMD não recebe ajuste da NVIDIA", _amd_card)
+    check("placa de vídeo: aplica e o Reverter devolve serviço, tarefa agendada e registro como estavam", _vendor)
     check("impressão: lê o resultado do destravar", lambda: parse_print_fix("x\nOK=3\n") == ("ok", 3) and parse_print_fix("DISABLED") == ("disabled", 0)
           and parse_print_fix("NOSTART") == ("nostart", 0) and parse_print_fix("erro") == ("fail", 0) and parse_print_fix(None) == ("fail", 0))
     _tk = {t.id: t for t in build_tasks()}
@@ -469,7 +540,7 @@ def self_test():
           and _first("reparar rede") == "Reparar a rede" and _first("internet parou") == "Reparar a rede")
     check("busca: lixo sem sentido e vazio não acham nada", lambda: search_items("xqzwv", _items) == [] and search_items("   ", _items) == [])
     check("busca: todas as palavras precisam bater e no máximo 8", lambda: search_items("limpeza xqzwv", _items) == [] and len(search_items("a", _items)) <= 8)
-    check("busca: todo ícone existe no desenho", lambda: all(i["icon"] in {k for k, _, _ in GROUPS} | {"ferramentas", "disco", "atualizar", "check", "busca", "analise", "impressora", "wifi", "bateria", "escudo", "documento", "copias"} for i in _items))
+    check("busca: todo ícone existe no desenho", lambda: all(i["icon"] in {k for k, _, _ in GROUPS} | {"ferramentas", "disco", "atualizar", "check", "busca", "analise", "impressora", "wifi", "bateria", "escudo", "documento", "copias", "audio", "bluetooth", "loja"} for i in _items))
     # Reparo do Windows: leitura da saída do SFC (pt-BR e inglês) e o resumo final
     _sfc_pt_ok = "A Proteção de Recursos do Windows não encontrou nenhuma violação de integridade."
     _sfc_pt_fix = "A Proteção de Recursos do Windows encontrou arquivos corrompidos e os reparou com êxito.\nPara fazer reparos online, os detalhes estão incluídos no arquivo de log do CBS"

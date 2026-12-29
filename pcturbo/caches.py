@@ -91,14 +91,28 @@ def scan_app_caches(running=None, bases=None):
     [{name, kind, exes, base, folders, files [(tamanho, caminho)], bytes, pids}]. `pids` vazio = programa fechado."""
     bases = bases or cache_bases(); running = running or {}; found = []
     for name, kind, exes, where, patterns in CACHE_APPS:
-        base = bases[where]
-        if not base or not os.path.isabs(base) or not os.path.isdir(base): continue
-        folders = sorted({os.path.normpath(os.path.join(base, hit)) for pat in patterns for hit in glob.glob(pat, root_dir=base)})
-        folders = [f for f in folders if os.path.isdir(f) and _plain_path(base, f)]
-        files = sorted((x for f in folders for x in _files_under(f)), reverse=True)
-        if files: found.append({"name": name, "kind": kind, "exes": exes, "base": base, "folders": folders, "files": files,
-                                "bytes": sum(s for s, _ in files), "pids": [p for x in exes for p in running.get(x, ())]})
+        app = _cache_app(name, kind, exes, bases[where], patterns, running)
+        if app: found.append(app)
     return sorted(found, key=lambda a: -a["bytes"])
+
+def _cache_app(name, kind, exes, base, patterns, running):
+    if not base or not os.path.isabs(base) or not os.path.isdir(base): return None
+    folders = sorted({os.path.normpath(os.path.join(base, hit)) for pat in patterns for hit in glob.glob(pat, root_dir=base)})
+    folders = [f for f in folders if os.path.isdir(f) and _plain_path(base, f)]
+    files = sorted((x for f in folders for x in _files_under(f)), reverse=True)
+    return {"name": name, "kind": kind, "exes": exes, "base": base, "folders": folders, "files": files,
+            "bytes": sum(s for s, _ in files), "pids": [p for x in exes for p in running.get(x, ())]} if files else None
+
+SHADER_CACHE = [
+    ("local", ("D3DSCache", "NVIDIA/DXCache", "NVIDIA/GLCache", "AMD/DxCache", "AMD/DxcCache", "AMD/VkCache", "AMD/GLCache", "Intel/ShaderCache")),
+    ("locallow", ("NVIDIA/PerDriverVersion/DXCache", "Intel/ShaderCache")),
+]
+
+def clean_shader_cache(log, bases=None):
+    """Apaga o cache de sombreadores de qualquer marca, com as mesmas proteções do cache de programas. Devolve o recibo."""
+    bases = bases or dict(cache_bases(), locallow=os.path.join(os.getenv("USERPROFILE") or os.path.expanduser("~"), "AppData", "LocalLow"))
+    apps = [_cache_app("Sombreadores da placa de vídeo", "Placa de vídeo", (), bases[where], pats, {}) for where, pats in SHADER_CACHE]
+    return clean_app_caches([a for a in apps if a], {}, log)
 
 def clean_app_caches(apps, running, log):
     """Apaga só os arquivos que a prévia mostrou. Programa aberto é pulado: apagar o cache dele no meio do uso pode corrompê-lo.

@@ -190,10 +190,10 @@ class App(MaintenancePages):
         self._update_baseline_lbl()
 
     def _build_usage_graphs(self, parent):
-        row = tk.Frame(parent, bg=C["bg"]); row.pack(fill="x", padx=34, pady=(8, 4))
+        row = tk.Frame(parent, bg=C["bg"]); row.pack(fill="x", padx=34, pady=(8, 4)); row.columnconfigure((0, 1), weight=1, uniform="uso")
         for key, title, color in (("cpu", "Uso da CPU", C["blue"]), ("ram", "Uso da memória", C["ok"])):
             card = Card(row, bg=C["surface"], hover_border=color, pad=14, outer_bg=C["bg"])
-            card.pack(side="left", fill="both", expand=True, padx=(0, 10 if key == "cpu" else 0))
+            card.grid(row=0, column=0 if key == "cpu" else 1, sticky="nsew", padx=(0, 10 if key == "cpu" else 0))
             inner = card.content
             head = tk.Frame(inner, bg=C["surface"]); head.pack(fill="x")
             tk.Label(head, text=title, bg=C["surface"], fg=C["text"], font=(self.font, 10, "bold")).pack(side="left")
@@ -460,14 +460,80 @@ class App(MaintenancePages):
     def _cols(self):
         try: w = self.root.winfo_width()
         except Exception: w = 1180
-        avail = w - 222 - 70
+        avail = (w - SIDEBAR_W - 54) / TEXT_SCALE   # texto aumentado no Windows: menos cartões por linha
         return 3 if avail >= 880 else (2 if avail >= 560 else 1)
+
+    def _section_cols(self):
+        """Seções por linha: cada uma precisa caber dois botões grandes lado a lado, na fonte e na escala de texto em uso."""
+        f = tkfont.Font(family=self.font, size=round(10 * TEXT_SCALE), weight="bold")
+        need = f.measure("Gerenciador de Dispositivos" + "Verificar de novo") + 4 * 22 + 12 + 52   # respiro dos botões, vão e borda do cartão
+        return max(1, min(3, (self.root.winfo_width() - SIDEBAR_W - 54) // need))
+
+    def section_grid(self, items):
+        """Seções lado a lado. `items`: [(função que recebe o lugar, linha inteira?)]. Lista grande pede a linha inteira."""
+        host = tk.Frame(self.page.body, bg=C["bg"]); host.pack(fill="x", padx=28, pady=(10, 0))
+        cols = self._section_cols_current = self._section_cols()
+        for wide, group in itertools.groupby(items, key=lambda it: bool(it[1])):
+            builders = [build for build, _ in group]
+            for run in ([b] for b in builders) if wide else (builders,): self._section_run(host, run, cols)
+
+    def _section_run(self, host, builders, cols):
+        box = tk.Frame(host, bg=C["bg"]); box.pack(fill="x"); cells = []
+        for build in builders:
+            cell = tk.Frame(box, bg=C["bg"]); cells.append(cell)
+            cell._section_cell = True; cell._narrow = cols > 1 and len(builders) > 1
+            build(cell)
+        lines = []
+        def place(bands):
+            for line in lines: line.destroy()
+            lines.clear()
+            for columns in bands:
+                line = tk.Frame(box, bg=C["bg"]); line.pack(fill="x"); lines.append(line)
+                for x, column in enumerate(columns):
+                    line.columnconfigure(x, weight=1, uniform="s")
+                    stack = tk.Frame(line, bg=C["bg"]); stack.grid(row=0, column=x, sticky="nsew"); stack.columnconfigure(0, weight=1)
+                    for y, i in enumerate(column):
+                        stack.rowconfigure(y, weight=1)   # a sobra que restar se divide por igual entre os cartões da coluna
+                        cells[i].grid(in_=stack, row=y, column=0, padx=6, pady=6, sticky="nsew"); cells[i].lift()
+        n = min(cols, len(cells))
+        place([[list(range(x, len(cells), n)) for x in range(n)]])
+        if n > 1:
+            box.update_idletasks()   # só depois de quebrar os textos na largura da coluna dá para saber a altura de cada cartão
+            place(pack_cards([c.winfo_reqheight() + 12 for c in cells], cols))
+
+    def _indent(self, w):
+        """Recuo do conteúdo sob o título: na linha inteira alinha com o texto; no cartão estreito usa a largura toda."""
+        while w is not None:
+            if getattr(w, "_section_cell", False): return 0 if w._narrow else 46
+            w = getattr(w, "master", None)
+        return 0
+
+    def flow_row(self, frame, box, gap=12):
+        """Botões e etiquetas em linha que descem para a linha de baixo quando não cabem, em vez de sair cortados."""
+        # Só ocupa a largura (fill), sem pedir: pedindo a largura do cartão, duas seções trocavam 1 px sem parar e a tela travava.
+        items = []; frame.pack_propagate(False); frame.configure(width=1); frame.pack_configure(fill="x")
+        def fit(_e=None):
+            try:
+                for w in frame.pack_slaves(): items.append((w, 2 * int(str(w.pack_info().get("ipady", 0))))); w.pack_forget()
+                avail = max(120, box.winfo_width() - self._indent(box)); rows, x = [[]], 0
+                for w, extra in items:
+                    ww, wh = w.winfo_reqwidth(), w.winfo_reqheight() + extra
+                    if x and x + ww > avail: rows.append([]); x = 0
+                    rows[-1].append((w, x, min(ww, avail), wh)); x += ww + gap
+                y = 0
+                for r in rows:
+                    tall = max((h for *_, h in r), default=0)
+                    for w, x, ww, wh in r: w.place(x=x, y=y + (tall - wh) // 2, width=ww, height=wh)
+                    y += tall + 8
+                frame.configure(height=max(1, y - 8))
+            except tk.TclError: pass
+        box.bind("<Configure>", fit, add="+")
 
     def _on_root_configure(self, ev):
         if ev.widget is not self.root: return
-        cols = self._cols()
-        if cols != self._cols_current:
-            self._cols_current = cols
+        cols = self._cols(); sections = self._section_cols()
+        if cols != self._cols_current or sections != getattr(self, "_section_cols_current", sections):
+            self._cols_current = cols; self._section_cols_current = sections
             if self._resize_job:
                 try: self.root.after_cancel(self._resize_job)
                 except Exception: pass
@@ -540,7 +606,7 @@ class App(MaintenancePages):
     def _build_shell(self):
         side = tk.Frame(self.root, bg=C["sidebar"], width=SIDEBAR_W)
         side.pack(side="left", fill="y"); side.pack_propagate(False); self.sidebar = side
-        brand = tk.Frame(side, bg=C["sidebar"]); brand.pack(fill="x", padx=20, pady=(26, 18))
+        brand = tk.Frame(side, bg=C["sidebar"]); brand.pack(fill="x", padx=(20, 4), pady=(26, 18))
         logo3d = asset_img("logo3d_40.png")
         mark = tk.Canvas(brand, width=40 if logo3d else 34, height=40 if logo3d else 34, bg=C["sidebar"], highlightthickness=0)
         self._brand_photo = None
@@ -560,7 +626,7 @@ class App(MaintenancePages):
             mark.create_oval(1, 1, 33, 33, outline=C["ember"], width=2)
             mark.create_text(17, 17, text="⚡", fill=C["ember"], font=(self.font, 15))
         mark.pack(side="left")
-        brand_info = tk.Frame(brand, bg=C["sidebar"]); brand_info.pack(side="left", padx=10)
+        brand_info = tk.Frame(brand, bg=C["sidebar"]); brand_info.pack(side="left", padx=(10, 0))
         tk.Label(brand_info, text="PC Turbo", bg=C["sidebar"], fg=C["text"], font=(self.font, 15, "bold")).pack(anchor="w")
         tk.Label(brand_info, text="Acelerador para Windows", bg=C["sidebar"], fg=C["faint"], font=(self.font, 9)).pack(anchor="w", pady=(1, 0))
         sbw = SIDEBAR_W - 32
@@ -604,7 +670,7 @@ class App(MaintenancePages):
                 if per != int(items[0].cget("height")):
                     for it in items: it.configure(height=per)
             except (tk.TclError, IndexError, ZeroDivisionError): pass
-        side.bind("<Configure>", fit_nav, add="+")
+        side.bind("<Configure>", lambda _e: side.after_idle(fit_nav), add="+")   # depois do desenho: antes disso os itens ainda não têm posição
         right = tk.Frame(self.root, bg=C["bg"]); right.pack(side="left", fill="both", expand=True); self.right = right
         accent_line = tk.Frame(right, bg=C["primary"], height=3); accent_line.pack(fill="x", side="top"); accent_line.pack_propagate(False)
         self.page = Scrollable(right, C["bg"]); self.page.pack(fill="both", expand=True)
@@ -1195,7 +1261,7 @@ class App(MaintenancePages):
             if t.check:
                 try: state = t.check()
                 except Exception: state = None
-            t.state = state
+            t.state = state; t.checked = True
             if state is not None:
                 total += 1; applied += 1 if state else 0
             self.ui(self._paint_task_state, t.id)
@@ -1251,17 +1317,32 @@ class App(MaintenancePages):
         if not entries:
             messagebox.showinfo(APP, f"Não achei no histórico do PC Turbo o valor de antes de \"{t.title}\".\n\n"
                                      "Ele pode ter sido feito por outro programa, direto no Windows ou antes de o PC Turbo guardar histórico. Nada foi mudado.", parent=self.root); return
-        if not messagebox.askyesno(APP, f"Reverter \"{t.title}\"?\n\nVolta {len(entries)} configuraç{'ão' if len(entries) == 1 else 'ões'} ao que eram antes do PC Turbo."
-                                        + ("\nPode ser preciso reiniciar o PC." if t.reboot else ""), parent=self.root): return
-        if t.admin and not is_admin() and not SIM: self.elevate(); return
+        self._revert_go([(t, entries)])
+
+    def revert_tasks(self, tasks):
+        """Reverte vários ajustes de uma vez, com uma pergunta só."""
+        if self.busy: return
+        items = [(t, e) for t in tasks for e in [self._revert_entries(t)] if e]
+        if items: self._revert_go(items)
+
+    def _revert_go(self, items):
+        tasks = [t for t, _ in items]; n = sum(len(e) for _, e in items)
+        what = f"\"{tasks[0].title}\"" if len(tasks) == 1 else f"{len(tasks)} ajustes"
+        if not messagebox.askyesno(APP, f"Reverter {what}?\n\n" + ("" if len(tasks) == 1 else "\n".join("• " + t.title for t in tasks) + "\n\n")
+                                        + f"Volta {n} configuraç{'ão' if n == 1 else 'ões'} ao que eram antes do PC Turbo."
+                                        + ("\nPode ser preciso reiniciar o PC." if any(t.reboot for t in tasks) else ""), parent=self.root): return
+        if any(t.admin for t in tasks) and not is_admin() and not SIM: self.elevate(); return
         self.busy = True
         def work():
             try:
-                restored, failed = JOURNAL.undo_entries(entries, self.console)
-                try: t.state = t.check() if t.check else None
-                except Exception: t.state = None
-                if failed: self.toast(f"{t.title}: {restored} revertidas, {failed} falharam. Veja o Registro.", "warn", icon=task_icon(t))
-                else: self.toast(f"{t.title} revertido.", "ok", icon=task_icon(t))
+                restored = failed = 0
+                for t, entries in items:
+                    ok, bad = JOURNAL.undo_entries(entries, self.console); restored += ok; failed += bad
+                    try: t.state = t.check() if t.check else None
+                    except Exception: t.state = None
+                name = tasks[0].title if len(tasks) == 1 else f"{len(tasks)} ajustes"
+                if failed: self.toast(f"{name}: {restored} configurações revertidas, {failed} falharam. Veja o Registro.", "warn", icon=task_icon(tasks[0]))
+                else: self.toast(f"{name} revertido{'' if len(tasks) == 1 else 's'}.", "ok", icon=task_icon(tasks[0]))
             finally:
                 self.busy = False; self.ui(lambda: self._rerender(getattr(self, "current_page", "painel")))
         threading.Thread(target=work, daemon=True).start()
@@ -1292,6 +1373,7 @@ class App(MaintenancePages):
             "programas": self.page_programas,
             "desempenho": self.page_optimizations,
             "jogos": self.page_games,
+            "gpu": self.page_gpu,
             "rede": lambda: self.page_group("rede", "Rede", "Tudo aqui mira em latência, não em velocidade de download."),
             "servicos": self.page_services,
             "inicializacao": self.page_inicializacao,
@@ -1385,7 +1467,8 @@ class App(MaintenancePages):
         box = tk.Frame(self.page.body, bg=C["bg"])
         box.pack(fill="x", padx=34, pady=(30, 4))
         tk.Label(box, text=title, bg=C["bg"], fg=C["text"], font=(self.font, 26, "bold")).pack(anchor="w")
-        tk.Label(box, text=subtitle, bg=C["bg"], fg=C["dim"], font=(self.font, 10), wraplength=760, justify="left").pack(anchor="w", pady=(6, 0))
+        sub = tk.Label(box, text=subtitle, bg=C["bg"], fg=C["dim"], font=(self.font, 10), justify="left")
+        sub.pack(anchor="w", pady=(6, 0)); self.fluid_wrap(sub, box, margin=4)
         return box
 
     def page_optimizations(self):
@@ -1393,10 +1476,11 @@ class App(MaintenancePages):
         self.header("Otimizações", "Controles reversíveis para equilibrar desempenho e estabilidade.")
         intro = self.surface(pad=20, pady=(16, 8), bg=C["raised"], hover=C["blue"])
         top = tk.Frame(intro, bg=C["raised"]); top.pack(fill="x")
+        StatusBadge(top, "● reversível", bg=C["raised"], fill="#123B2B", fg=C["ok_hi"], height=26).pack(side="right")
         info = tk.Frame(top, bg=C["raised"]); info.pack(side="left", fill="x", expand=True)
         tk.Label(info, text="Ajuste seu PC com segurança", bg=C["raised"], fg=C["text"], font=(self.font, 17, "bold")).pack(anchor="w")
-        tk.Label(info, text="Escolha uma melhoria, leia os detalhes e aplique somente o que fizer sentido para você.", bg=C["raised"], fg="#AEB8C7", font=(self.font, 10), wraplength=650, justify="left").pack(anchor="w", pady=(5, 0))
-        StatusBadge(top, "● reversível", bg=C["raised"], fill="#123B2B", fg=C["ok_hi"], height=26).pack(side="right")
+        sub = tk.Label(info, text="Escolha uma melhoria, leia os detalhes e aplique somente o que fizer sentido para você.", bg=C["raised"], fg="#AEB8C7", font=(self.font, 10), justify="left")
+        sub.pack(anchor="w", pady=(5, 0)); self.fluid_wrap(sub, info, margin=6)
         self._build_ready_profiles(self.page.body)
         tasks = [t for t in self.tasks if t.group == "desempenho"]
         self.render_applied_summary(self.page.body, tasks)
@@ -1439,6 +1523,7 @@ class App(MaintenancePages):
         opts = {"fill": "x", "padx": 34, "pady": 7}
         opts.update(pack)
         host = parent or self.page.body
+        if getattr(host, "_section_cell", False): opts.update(fill="both", expand=True, padx=0, pady=0)   # a grade já dá o espaço
         card = Card(host, bg=bg, hover_border=hover, pad=pad, outer_bg=_bg_of(host))
         card.pack(**opts)
         return card.content
@@ -1458,7 +1543,7 @@ class App(MaintenancePages):
         for col, (big, label, sub, page, hint) in enumerate(cells):
             card = Card(grid, bg=C["surface"], hover_border=C["ember"], pad=18, outer_bg=C["bg"])
             card.grid(row=0, column=col, sticky="nsew", padx=6)
-            tk.Label(card.content, text=label, bg=C["surface"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w")
+            cap = tk.Label(card.content, text=label, bg=C["surface"], fg=C["dim"], font=(self.font, 10), justify="left"); cap.pack(anchor="w"); self.fluid_wrap(cap, card.content, margin=2, minimum=60)
             line = tk.Frame(card.content, bg=C["surface"]); line.pack(anchor="w", pady=(6, 0))
             tk.Label(line, text=big, bg=C["surface"], fg=C["text"], font=(D, 24, "bold")).pack(side="left")
             if sub: tk.Label(line, text=sub, bg=C["surface"], fg=C["faint"], font=(self.font, 9)).pack(side="left", padx=(10, 0), pady=(10, 0))
@@ -1479,7 +1564,11 @@ class App(MaintenancePages):
 
     def fluid_wrap(self, label, container, margin=80, minimum=220):
         """Quebra o texto pela largura real do cartão: com a janela estreita o texto desce de linha em vez de ser cortado."""
+        last = [-9]
         def fit(ev):
+            # Ignora até 2 px (cabem na margem): se a largura não divide por 3, o pixel que sobra troca de coluna a cada ajuste, sem parar, e a tela trava.
+            if abs(ev.width - last[0]) <= 2: return
+            last[0] = ev.width
             try: label.configure(wraplength=max(minimum, ev.width - margin))
             except tk.TclError: pass
         container.bind("<Configure>", fit, add="+")
@@ -1492,7 +1581,8 @@ class App(MaintenancePages):
 
     def metric_card(self, parent, icon, icon_bg, icon_fg, badge, label, value):
         card = Card(parent, bg=C["surface"], hover_border=icon_fg, pad=16, outer_bg=_bg_of(parent))
-        card.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        n = len(parent.grid_slaves()); per_row = 4 if self._cols() >= 3 else 2
+        parent.columnconfigure(n % per_row, weight=1, uniform="metric"); card.grid(row=n // per_row, column=n % per_row, sticky="nsew", padx=5, pady=5)
         inner = card.content
         top = tk.Frame(inner, bg=C["surface"]); top.pack(fill="x")
         chip = tk.Canvas(top, width=34, height=34, bg=C["surface"], highlightthickness=0)
@@ -1503,7 +1593,8 @@ class App(MaintenancePages):
         if badge:
             tk.Label(top, text=badge, bg=icon_bg, fg=icon_fg, font=(self.font, 9, "bold"), padx=8, pady=2).pack(side="right", anchor="n")
         tk.Label(inner, text=label, bg=C["surface"], fg=C["faint"], font=(self.font, 9)).pack(anchor="w", pady=(12, 0))
-        tk.Label(inner, text=value, bg=C["surface"], fg=C["text"], font=(self.font, 12, "bold"), wraplength=220, justify="left", anchor="w").pack(anchor="w", pady=(3, 0))
+        val = tk.Label(inner, text=value, bg=C["surface"], fg=C["text"], font=(self.font, 12, "bold"), justify="left", anchor="w"); val.pack(anchor="w", pady=(3, 0))
+        self.fluid_wrap(val, inner, margin=20, minimum=60)   # 20: a seta no canto
         return card
 
     def _bind_goal_tree(self, widget, command):
@@ -1631,11 +1722,13 @@ class App(MaintenancePages):
         top=tk.Frame(head,bg=C['bg']); top.pack(fill='x')
         hello,date=self._greeting()
         self.hello_label=tk.Label(top,text=hello,bg=C['bg'],fg=C['text'],font=(self.font,26,'bold')); self.hello_label.pack(side='left')
-        tk.Label(top,text=date,bg=C['bg'],fg=C['faint'],font=(self.font,11)).pack(side='left',padx=(14,0),pady=(12,0))
+        wide=self._cols()>=3   # janela estreita: data, Verificar e cartões descem de linha em vez de sair cortados
+        when=tk.Label(top if wide else head,text=date,bg=C['bg'],fg=C['faint'],font=(self.font,11)); when.pack(**({'side':'left','padx':(14,0),'pady':(12,0)} if wide else {'anchor':'w'}))
         self.active_badge=tk.Label(top,text='Pronto para verificar',bg=C['raised'],fg=C['blue'],font=(self.font,9,'bold'),padx=10,pady=4); self.active_badge.pack(side='right')
         self.summary_pills=tk.Frame(head,bg=C['bg']); self.summary_pills.pack(anchor='w',pady=(10,0)); self._render_summary_pills()
         hero=self.surface(pad=20,pady=(16,7),bg=C['raised'],hover=C['ember'])
         row=tk.Frame(hero,bg=C['raised']); row.pack(fill='x')
+        self.gauge=Gauge(row,size=122,bg=C['raised'],font=self.font); self.gauge.pack(side='right',padx=(22,6))   # antes do texto: quem é posto por último é que some quando falta largura
         left=tk.Frame(row,bg=C['raised']); left.pack(side='left',fill='both',expand=True)
         badge=tk.Frame(left,bg=C['raised']); badge.pack(fill='x')
         icon=tk.Canvas(badge,width=46,height=46,bg=C['raised'],highlightthickness=0)
@@ -1643,10 +1736,12 @@ class App(MaintenancePages):
         draw_line_icon(icon,'analise',23,23,'#FFFFFF'); put_tile3d(icon,'analise',46); icon.pack(side='left')
         mid=tk.Frame(badge,bg=C['raised']); mid.pack(side='left',fill='x',expand=True,padx=16)
         tk.Label(mid,text='Análise detalhada do PC',bg=C['raised'],fg=C['text'],font=(self.font,15,'bold')).pack(anchor='w')
-        self.hero_sub=tk.Label(mid,text='Clique em Verificar para analisar o Windows e revisar as melhorias sugeridas.',bg=C['raised'],fg=C['dim'],font=(self.font,10),wraplength=520,justify='left'); self.hero_sub.pack(anchor='w',pady=(3,0))
+        self.hero_sub=tk.Label(mid,text='Clique em Verificar para analisar o Windows e revisar as melhorias sugeridas.',bg=C['raised'],fg=C['dim'],font=(self.font,10),justify='left'); self.hero_sub.pack(anchor='w',pady=(3,0)); self.fluid_wrap(self.hero_sub,mid,margin=4)
         mon=tk.Frame(mid,bg=C['raised']); mon.pack(anchor='w',pady=(10,0))
         self.cpu_chip=self._usage_chip(mon,'CPU','CPU')
-        self.ram_chip=self._usage_chip(mon,'RAM','RAM',self.release_ram)
+        ram_row=mon
+        if not wide: ram_row=tk.Frame(mid,bg=C['raised']); ram_row.pack(anchor='w',pady=(10,0))
+        self.ram_chip=self._usage_chip(ram_row,'RAM','RAM',self.release_ram)
         # Verificar: botão verde largo e arredondado, no padrão visual de
         # ferramentas de manutenção/driver scanners. Fica alinhado ao Liberar RAM.
         self.verify_btn = self.btn(
@@ -1655,8 +1750,7 @@ class App(MaintenancePages):
         )
         self.verify_btn.pack(side="left", padx=(14, 0))
         Tooltip(self.verify_btn, "Analisa o Windows e mostra o que pode ser otimizado")
-        self.baseline_lbl=tk.Label(mid,text='',bg=C['raised'],fg=C['faint'],font=(self.font, 9),wraplength=520,justify='left'); self.baseline_lbl.pack(anchor='w',pady=(6,0)); self._update_baseline_lbl()
-        self.gauge=Gauge(row,size=122,bg=C['raised'],font=self.font); self.gauge.pack(side='right',padx=(22,6))
+        self.baseline_lbl=tk.Label(mid,text='',bg=C['raised'],fg=C['faint'],font=(self.font, 9),justify='left'); self.baseline_lbl.pack(anchor='w',pady=(6,0)); self.fluid_wrap(self.baseline_lbl,mid,margin=4); self._update_baseline_lbl()
         self.analysis_panel=tk.Frame(left,bg=C['surface'],highlightbackground=C['border'],highlightthickness=1)
         ap_head=tk.Frame(self.analysis_panel,bg=C['surface']); ap_head.pack(fill='x',padx=12,pady=(10,4))
         self.analysis_spinner=Spinner(ap_head,C['surface'],size=16,color=C['blue']); self.analysis_spinner.pack(side='left',padx=(0,8))
@@ -1669,7 +1763,7 @@ class App(MaintenancePages):
         self._build_usage_graphs(self.page.body)
         self._build_top_processes(self.page.body)
         self.recommend_host=tk.Frame(self.page.body,bg=C['bg']); self.recommend_host.pack(fill='x')
-        self.spec_row1=tk.Frame(self.page.body,bg=C['bg']); self.spec_row1.pack(fill='x',padx=34,pady=(6,4))
+        self.spec_row1=tk.Frame(self.page.body,bg=C['bg']); self.spec_row1.pack(fill='x',padx=29,pady=(1,0))
         cols=tk.Frame(self.page.body,bg=C['bg']); cols.pack(fill='x',padx=34,pady=(4,4))
         self.os_card_host=tk.Frame(cols,bg=C['bg']); self.os_card_host.pack(side='left',fill='both',expand=True,padx=(0,10))
         self.status_card_host=tk.Frame(cols,bg=C['bg']); self.status_card_host.pack(side='left',fill='both',expand=True)
@@ -1816,24 +1910,24 @@ class App(MaintenancePages):
         D = self.display_font
         body = tk.Frame(self.page.body, bg=C["bg"]); body.pack(fill="both", expand=True, padx=34)
         top = tk.Frame(body, bg=C["bg"]); top.pack(fill="x", pady=(30, 0))
-        titles = tk.Frame(top, bg=C["bg"]); titles.pack(side="left", fill="x", expand=True)
+        titles = tk.Frame(top, bg=C["bg"])
         tk.Label(titles, text="Início", bg=C["bg"], fg=C["text"], font=(self.font, 26, "bold")).pack(anchor="w")
-        tk.Label(titles, text="A nota do seu PC e o que dá para melhorar com um clique.", bg=C["bg"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w", pady=(6, 0))
+        intro = tk.Label(titles, text="A nota do seu PC e o que dá para melhorar com um clique.", bg=C["bg"], fg=C["dim"], font=(self.font, 10), justify="left")
+        intro.pack(anchor="w", pady=(6, 0)); self.fluid_wrap(intro, titles, margin=10)
         advanced = bool(SETTINGS.get("advanced_mode"))
         adv = self.btn(top, "Voltar ao modo simples" if advanced else "Modo avançado", "info", lambda: self.set_advanced(not advanced))
-        adv.pack(side="right", anchor="n", pady=(8, 0))
+        adv.pack(side="right", anchor="n", pady=(8, 0)); titles.pack(side="left", fill="x", expand=True)
         Tooltip(adv, "Todas as telas e ajustes, um por um. Para quem entende de Windows.")
 
-        # Velocímetro no centro da tela; resumo do PC à direita (3 colunas iguais mantêm o centro exato).
+        # Velocímetro no centro, com um cartão de cada lado; sem largura para isso, os cartões vão para o lado ou para baixo dele.
         hero = tk.Frame(body, bg=C["bg"]); hero.pack(fill="x", pady=(24, 8))
-        hero.grid_columnconfigure((0, 1, 2), weight=1, uniform="hero")
         score = self._current_score() if self._home_checked else None
-        self._speedometer(hero, score).grid(row=0, column=1)
+        dial = self._speedometer(hero, score)
         if score is not None:
             hist = score_history_add(SETTINGS.get("score_history") or [], datetime.now().strftime("%Y-%m-%d"), score)
             if hist != SETTINGS.get("score_history"): save_settings(score_history=hist)
-        self._score_history_card(hero).grid(row=0, column=0, sticky="e", padx=(0, 32))
-        card = Card(hero, bg=C["surface"], pad=20, outer_bg=C["bg"]); card.grid(row=0, column=2, sticky="w", padx=(32, 0))
+        past = self._score_history_card(hero)
+        card = Card(hero, bg=C["surface"], pad=20, outer_bg=C["bg"])
         info = card.content
         self._overview_live_labels = {}
         free = self._home_free
@@ -1853,6 +1947,26 @@ class App(MaintenancePages):
             tk.Label(r, text=label, bg=C["surface"], fg=C["dim"], font=(self.font, 10)).pack(side="left", padx=(0, 24))
             lbl = tk.Label(r, text=value, bg=C["surface"], fg=C["text"], font=(D, 12, "bold")); lbl.pack(side="right")
             self._overview_live_labels[key] = lbl
+        shape = [None]
+        def arrange(ev):
+            side = max(past.winfo_reqwidth(), card.winfo_reqwidth()) + 32 + 40   # vão + folga para os números crescerem
+            need = dial.winfo_reqwidth()
+            new = "lados" if ev.width >= need + 2 * side else ("direita" if ev.width >= need + side else "abaixo" if ev.width >= past.winfo_reqwidth() + card.winfo_reqwidth() + 52 else "pilha")
+            if new == shape[0]: return
+            shape[0] = new; hero.grid_columnconfigure((0, 1, 2), weight=0, uniform="")
+            for w in (dial, past, card): w.grid_forget()
+            if new == "lados":
+                hero.grid_columnconfigure((0, 2), weight=1, uniform="hero")
+                dial.grid(row=0, column=1); past.grid(row=0, column=0, sticky="e", padx=(0, 32)); card.grid(row=0, column=2, sticky="w", padx=(32, 0))
+            elif new == "direita":
+                hero.grid_columnconfigure((0, 1), weight=1)
+                dial.grid(row=0, column=0, rowspan=2, sticky="e"); past.grid(row=0, column=1, sticky="sew", padx=(32, 0), pady=(0, 6)); card.grid(row=1, column=1, sticky="new", padx=(32, 0), pady=(6, 0))
+            else:
+                pair = new == "abaixo"
+                hero.grid_columnconfigure((0, 1) if pair else 0, weight=1)
+                dial.grid(row=0, column=0, columnspan=2 if pair else 1); past.grid(row=1, column=0, sticky="nsew", padx=(0, 12 if pair else 0), pady=(0, 12))
+                card.grid(row=1 if pair else 2, column=1 if pair else 0, sticky="nsew", pady=(0, 12))
+        hero.bind("<Configure>", arrange)
 
         self._build_home_history(body)
 
@@ -1862,7 +1976,7 @@ class App(MaintenancePages):
         if score is None: headline, sub = "Verificando seu PC…", "Leva alguns segundos. Nada é alterado agora."
         elif score >= 90: headline, sub = "Seu PC está no máximo", "Tudo o que é seguro já está ajustado.\nVolte de vez em quando para limpar."
         else: headline, sub = "Seu PC pode ficar mais rápido", "Um clique aplica ajustes seguros\ne apaga arquivos temporários."
-        tk.Label(right, text=headline, bg=C["bg"], fg=C["text"], font=(D, 28, "bold"), anchor="w").pack(anchor="w", pady=(18, 6))
+        big = tk.Label(right, text=headline, bg=C["bg"], fg=C["text"], font=(D, 28, "bold"), justify="left"); big.pack(anchor="w", pady=(18, 6)); self.fluid_wrap(big, body, margin=4)
         tk.Label(right, text=sub, bg=C["bg"], fg=C["dim"], font=(self.font, 12), justify="left").pack(anchor="w")
         self.one_click_btn = PulseButton(right, ONE_CLICK_BUTTON_TEXT, self.optimize_now, C["ember"], "#FFFFFF", C["ember_hi"], C["bg"],
                                          font=(D, 16, "bold"), padx=48, height=60)
@@ -1904,8 +2018,6 @@ class App(MaintenancePages):
         self.make_clickable(self.metric_card(self.spec_row1,'💾','#2E1F42','#B98CFF',i.get('ram_type') or None,'Memória',i.get('ram','Clique em Verificar')),go('inicializacao'),'Abrir Inicialização: menos programas abrindo com o Windows deixam mais memória livre')
         free=m.get('free_gb', self._home_free); badge=f'{free:.1f} GB livres' if isinstance(free,(int,float)) else i.get('disk')
         self.make_clickable(self.metric_card(self.spec_row1,'🗄','#402A16',C['warn'],badge,'Armazenamento',i.get('disk_model') or i.get('disk') or 'Clique em Verificar'),go('limpeza'),'Abrir Limpeza')
-        kids=self.spec_row1.winfo_children()
-        if kids: kids[-1].pack_configure(padx=0)
 
     def _render_os_status_cards(self):
         for host in (getattr(self,'os_card_host',None),getattr(self,'status_card_host',None)):
@@ -1944,7 +2056,7 @@ class App(MaintenancePages):
             tk.Label(self.recommend_host,text='Tudo que o diagnóstico básico consegue recomendar já está em ordem.',bg=C['bg'],fg=C['dim'],font=(self.font,9)).pack(anchor='w',padx=34,pady=(10,8)); return
         recs=recs[:3]
         # Poucas recomendações ocupam a linha inteira em vez de deixar colunas vazias.
-        grid=CardGrid(self.recommend_host,min(self._cols_current,len(recs))); wrap=250 if len(recs)>=3 else 560
+        grid=CardGrid(self.recommend_host,min(self._cols_current,len(recs)))
         palette={'Otimização':('#173B5C','#80C6FF'),'Inicialização':('#30204D','#C8AAFF'),'Armazenamento':('#4B2B1B','#FFB184')}
         for cat,title,desc,task in recs:
             def build(cell,cat=cat,title=title,desc=desc,task=task):
@@ -1952,8 +2064,8 @@ class App(MaintenancePages):
                 card=Card(cell,bg=C['surface'],hover_border=C['blue'],pad=17,outer_bg=C['bg']); card.pack(fill='both',expand=True)
                 inner=card.content; icon=tk.Canvas(inner,width=36,height=36,bg=C['surface'],highlightthickness=0)
                 icon.create_polygon(_round_pts(0,0,36,36,11),smooth=True,fill=bg,outline=''); ikey=(task_icon(task) if task else {'Inicialização':'inicializacao','Armazenamento':'limpeza'}.get(cat,'desempenho')); draw_line_icon(icon,ikey,18,18,fg); put_tile3d(icon,ikey,36); icon.pack(anchor='w',pady=(0,14))
-                tk.Label(inner,text=title,bg=C['surface'],fg=C['text'],font=(self.font,11,'bold'),wraplength=wrap,justify='left').pack(anchor='w')
-                tk.Label(inner,text=desc,bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=wrap,justify='left',height=3,anchor='nw').pack(anchor='w',fill='x',pady=(6,12))
+                name=tk.Label(inner,text=title,bg=C['surface'],fg=C['text'],font=(self.font,11,'bold'),justify='left'); name.pack(anchor='w'); self.fluid_wrap(name,inner,margin=4)
+                text=tk.Label(inner,text=desc,bg=C['surface'],fg=C['dim'],font=(self.font,9),justify='left',anchor='nw'); text.pack(anchor='w',fill='x',pady=(6,12)); self.fluid_wrap(text,inner,margin=4)
                 foot=tk.Frame(inner,bg=C['surface']); foot.pack(fill='x',side='bottom')
                 tk.Label(foot,text=('Seguro' if task else 'Disponível'),bg='#123B2B',fg=C['ok_hi'],font=(self.font, 9,'bold'),padx=8,pady=4).pack(side='left')
                 if task: self.btn(foot,'Detalhes','details',lambda tt=task:self.show_details(tt)).pack(side='right')
@@ -2015,7 +2127,8 @@ class App(MaintenancePages):
             self._rerender(self.current_page)
         self.btn(row, "Ver todos", "info", enable_advanced).pack(side="right", padx=10, pady=6)
 
-    def task_card(self, cell, task, disabled=False):
+    def task_card(self, cell, task, disabled=False, select=None):
+        """`select`: conjunto de ids marcados. Com ele, a caixa de marcar entra no lugar da estrela."""
         task._disabled = disabled
         applied_card = task.state is True
         card = Card(cell, bg=C["surface"],
@@ -2036,15 +2149,21 @@ class App(MaintenancePages):
                 pts += [14+rr*math.cos(ang), 14-rr*math.sin(ang)]
             star.create_polygon(pts, fill="#FFFFFF" if on else "", outline="#FFFFFF" if on else C["dim"], width=1.4, joinstyle="round")
         def toggle_star(_=None): FAVORITES.toggle(task.id); paint_star()
-        paint_star(); star.bind("<Button-1>", toggle_star); star.pack(side="left", padx=(0, 6))
+        paint_star(); star.bind("<Button-1>", toggle_star)
+        if select is None: star.pack(side="left", padx=(0, 6))
+        else:
+            star.destroy(); var = tk.BooleanVar(value=task.id in select)
+            var.trace_add("write", lambda *_: ((select.add if var.get() else select.discard)(task.id), self.root.after_idle(lambda: self._rerender(self.current_page))))
+            CheckBadge(top, var, bg=C["surface"], size=28).pack(side="left", padx=(0, 8))
         icon_fill = {"desempenho":"#203B5B","jogos":"#174734","rede":"#203F63","servicos":"#4A3A18","inicializacao":"#3A274F","sistema":"#243D4B","limpeza":"#4B2B1B"}.get(task.group,"#263140")
         chip = tk.Canvas(top, width=34, height=34, bg=C["surface"], highlightthickness=0)
         chip.create_polygon(_round_pts(1,1,33,33,10),smooth=True,fill=icon_fill,outline="")
         draw_line_icon(chip, task_icon(task), 17, 17, "#FFFFFF"); put_tile3d(chip, task_icon(task), 34)
         chip.pack(side="left", padx=(0, 8))
-        tk.Label(top, text=task.title, bg=C["surface"], fg=(C["faint"] if disabled else C["text"]), font=(self.font, 10, "bold"), wraplength=150, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
+        name = tk.Label(top, text=task.title, bg=C["surface"], fg=(C["faint"] if disabled else C["text"]), font=(self.font, 10, "bold"), wraplength=150, justify="left", anchor="w")
         state_lbl = StatusBadge(top, "", bg=C["surface"], fill=C["surface"], fg=C["dim"], outline=C["border"], height=24)
         state_lbl.pack(side="right")
+        name.pack(side="left", fill="x", expand=True); self.fluid_wrap(name, name, margin=6, minimum=90)   # depois do selo, que reserva o lugar dele
         self.status_labels[task.id] = state_lbl
         chips = tk.Frame(inner, bg=C["surface"]); chips.pack(fill="x", pady=(8, 0))
         level_chip = pill_tag(chips, task.level, (C["faint"] if disabled else LEVEL_COLOR[task.level]), C["surface"], fill=C["raised"], font=(self.font, 9, "bold"))
@@ -2058,8 +2177,10 @@ class App(MaintenancePages):
             noundo_chip = pill_tag(chips, "não reversível", C["faint"], C["surface"], fill=C["raised"], font=(self.font, 9))
             noundo_chip.pack(side="left")
             Tooltip(noundo_chip, "Esta ação não pode ser desfeita automaticamente pelo PC Turbo depois de aplicada.")
-        tk.Label(inner, text=task.summary, bg=C["surface"], fg=(C["faint"] if disabled else C["dim"]), font=(self.font, 9), wraplength=250, justify="left", anchor="w").pack(anchor="w", pady=(8, 0))
-        tk.Label(inner, text=task.gain_label(), bg=C["surface"], fg=(C["faint"] if disabled else C["ok"]), font=(self.font, 9, "bold")).pack(anchor="w", pady=(6, 10))
+        summary = tk.Label(inner, text=task.summary, bg=C["surface"], fg=(C["faint"] if disabled else C["dim"]), font=(self.font, 9), wraplength=250, justify="left", anchor="w")
+        summary.pack(anchor="w", pady=(8, 0)); self.fluid_wrap(summary, inner, margin=6, minimum=120)
+        gain = tk.Label(inner, text=task.gain_label(), bg=C["surface"], fg=(C["faint"] if disabled else C["ok"]), font=(self.font, 9, "bold"), wraplength=250, justify="left")
+        gain.pack(anchor="w", pady=(6, 10)); self.fluid_wrap(gain, inner, margin=6, minimum=120)
         brow = tk.Frame(inner, bg=C["surface"]); brow.pack(fill="x")
         self.btn(brow, "Detalhes", "ghost", lambda t=task: self.show_details(t)).pack(side="left")
         applied_now = task.state is True
@@ -2096,8 +2217,9 @@ class App(MaintenancePages):
         tk.Label(head, text="Limpeza rápida", bg=C["surface"], fg=C["text"], font=(self.font, 16, "bold")).pack(side="left")
         self.cleanup_total_label = tk.Label(head, text="calculando…", bg=C["raised"], fg=C["blue"], font=(self.font, 9, "bold"), padx=9, pady=4)
         self.cleanup_total_label.pack(side="right")
-        tk.Label(box, text="Remova temporários e caches recriáveis sem tocar em documentos, fotos, downloads ou jogos.",
-                 bg=C["surface"], fg=C["dim"], font=(self.font, 9), wraplength=800, justify="left").pack(anchor="w", pady=(5, 14))
+        sub = tk.Label(box, text="Remova temporários e caches recriáveis sem tocar em documentos, fotos, downloads ou jogos.",
+                       bg=C["surface"], fg=C["dim"], font=(self.font, 9), justify="left")
+        sub.pack(anchor="w", pady=(5, 14)); self.fluid_wrap(sub, box, margin=10)
         content = tk.Frame(box, bg=C["surface"]); content.pack(fill="x")
         progress = tk.Canvas(content, width=126, height=126, bg=C["surface"], highlightthickness=0)
         progress.pack(side="left", padx=(4, 24))
@@ -2108,7 +2230,7 @@ class App(MaintenancePages):
         info = tk.Frame(content, bg=C["surface"]); info.pack(side="left", fill="both", expand=True)
         tk.Label(info, text="Escolha o que deseja limpar", bg=C["surface"], fg=C["text"], font=(self.font, 11, "bold")).pack(anchor="w")
         self.cleanup_progress_label = tk.Label(info, text="Pronto para analisar", bg=C["surface"], fg=C["dim"], font=(self.font, 9), wraplength=500, justify="left")
-        self.cleanup_progress_label.pack(anchor="w", pady=(4, 10))
+        self.cleanup_progress_label.pack(anchor="w", pady=(4, 10)); self.fluid_wrap(self.cleanup_progress_label, info, margin=10, minimum=120)
         list_host = tk.Frame(info, bg=C["surface"]); list_host.pack(fill="x")
         self.cleanup_choices = []
         self.cleanup_rows = []
@@ -2121,9 +2243,8 @@ class App(MaintenancePages):
             def toggle_choice(_event=None, choice=var):
                 choice.set(not choice.get())
             title = tk.Label(row, text=item["label"], bg=C["raised"], fg=C["text"], font=(self.font, 9, "bold"), anchor="w")
-            title.pack(side="left", padx=4, pady=6)
             stat = tk.Label(row, text=f"≈ {human(item['stats'].get('bytes', 0))}", bg=C["raised"], fg=C["faint"], font=(self.font, 9))
-            stat.pack(side="right", padx=10)
+            stat.pack(side="right", padx=10); title.pack(side="left", fill="x", expand=True, padx=4, pady=6); title.configure(justify="left"); self.fluid_wrap(title, title, margin=4, minimum=60)
             for clickable in (row, title, stat):
                 clickable.bind("<Button-1>", toggle_choice)
             self.cleanup_rows.append((item, stat))
@@ -2174,25 +2295,25 @@ class App(MaintenancePages):
 
     def page_group(self, group, title, subtitle):
         self.header(title, subtitle)
-        if group == "limpeza": self._build_cleanup_section(self.page.body)
-        if group == "sistema":
-            self._build_disk_section(self.page.body); self._build_chkdsk_section(self.page.body); self._build_battery_section(self.page.body)
-        if group == "limpeza": self._build_cache_section(self.page.body); self._build_space_section(self.page.body); self._build_duplicates_section(self.page.body); self._build_auto_clean_section(self.page.body)
-        if group == "rede": self._build_net_test_section(self.page.body); self._build_net_repair_section(self.page.body)
+        dups = getattr(self, "dups_result", None)
         tasks = [t for t in self.tasks if t.group == group]
-        self.render_applied_summary(self.page.body, tasks)
         visible, hidden = self._split_by_mode(tasks)
-        grid = CardGrid(self.page.body, self._cols_current)
-        for t in visible: grid.add(lambda cell, t=t: self.task_card(cell, t))
-        grid.pack(fill="x", padx=28, pady=(6, 6))
-        self.reveal_grid(grid)
+        # Seções e ajustes na mesma grade: em grades separadas, a dos ajustes deixava um lugar vazio.
+        self.section_grid({
+            "sistema": [(self._build_disk_section, False), (self._build_chkdsk_section, False), (self._build_battery_section, False)],
+            "rede": [(self._build_net_test_section, False), (self._build_net_repair_section, False)],
+            "limpeza": [(self._build_cleanup_section, False), (self._build_cache_section, bool(getattr(self, "caches_result", None))),
+                        (self._build_space_section, bool(getattr(self, "space_result", None))), (self._build_duplicates_section, bool(dups and dups["groups"])),
+                        (self._build_auto_clean_section, False)],
+        }.get(group, []) + [(lambda cell, t=t: self.task_card(cell, t), False) for t in visible])
+        self.render_applied_summary(self.page.body, tasks)
         self._render_hidden_note(self.page.body, hidden)
         tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
 
     def _build_disk_section(self, parent):
         box = self.surface(parent=parent, pad=20, pady=(16, 8), hover=C["blue"])
         head = tk.Frame(box, bg=C["surface"]); head.pack(fill="x")
-        self.icon_chip(head, "disco", "#1B3350", C["blue"]).pack(side="left", padx=(0, 12))
+        self.icon_chip(head, "disco", "#1B3350", C["blue"]).pack(side="left", padx=(0, 12), anchor="n")
         ht = tk.Frame(head, bg=C["surface"]); ht.pack(side="left", fill="x", expand=True)
         tk.Label(ht, text="Saúde dos discos", bg=C["surface"], fg=C["text"], font=(self.font, 13, "bold")).pack(anchor="w")
         desc = tk.Label(ht, text="Mostra se o SSD ou HD está bem, a temperatura e quanto da vida útil já foi usada (só lê). "
@@ -2200,32 +2321,26 @@ class App(MaintenancePages):
                         bg=C["surface"], fg=C["dim"], font=(self.font, 9), wraplength=620, justify="left")
         desc.pack(anchor="w", pady=(3, 0)); self.fluid_wrap(desc, ht, margin=10)
         busy = getattr(self, "_disk_reading", False)
-        actions = tk.Frame(box, bg=C["surface"]); actions.pack(anchor="w", padx=(46, 0), pady=(12, 0))
+        actions = tk.Frame(box, bg=C["surface"]); actions.pack(anchor="w", padx=(self._indent(box), 0), pady=(12, 0))
         self.btn(actions, "Lendo…" if busy else ("Verificar de novo" if getattr(self, "disk_health", None) is not None else "Verificar discos"),
                  "info", self.check_disks, big=True, disabled=busy).pack(side="left")
-        self._disk_speed_buttons(actions)
+        self._disk_speed_buttons(actions); self.flow_row(actions, box)
         disks = getattr(self, "disk_health", None)
         if disks is not None and not disks:
-            tk.Label(box, text="O Windows não devolveu nenhum disco. Tente de novo; se repetir, veja o Registro.", bg=C["surface"], fg=C["warn"],
-                     font=(self.font, 9)).pack(anchor="w", pady=(12, 0), padx=(46, 0))
+            self._note(box, "O Windows não devolveu nenhum disco. Tente de novo; se repetir, veja o Registro.", C["warn"])
         colors = {"ok": (C["ok"], "#123528"), "warn": (C["warn"], "#402A16"), "err": (C["risk"], "#4A1A22"), "unknown": (C["dim"], C["raised"])}
         admin = is_admin()
         for d in disks or []:
             kind, label, note = disk_verdict(d)
-            fg, fill = colors[kind]
-            row = tk.Frame(box, bg=C["raised"]); row.pack(fill="x", pady=(10, 0), padx=(46, 0))
-            info = tk.Frame(row, bg=C["raised"]); info.pack(side="left", fill="x", expand=True, padx=14, pady=10)
-            tk.Label(info, text=d["name"], bg=C["raised"], fg=C["text"], font=(self.font, 10, "bold"), anchor="w").pack(anchor="w")
-            tk.Label(info, text=f"{disk_kind_label(d)}   {disk_details(d, admin)}", bg=C["raised"], fg=C["faint"], font=(self.font, 9), anchor="w").pack(anchor="w", pady=(2, 0))
-            if note: tk.Label(info, text=note, bg=C["raised"], fg=fg, font=(self.font, 9), wraplength=560, justify="left").pack(anchor="w", pady=(4, 0))
-            pill_tag(row, label, fg, bg=C["raised"], fill=fill, font=(self.font, 9, "bold"), mark=("check" if kind == "ok" else "dot" if kind in ("warn", "err") else None)).pack(side="right", padx=14)
+            fg, _fill = colors[kind]
+            self._row(box, d["name"], [(f"{disk_kind_label(d)}   {disk_details(d, admin)}", None)] + ([(note, fg)] if note else []), label, "info" if kind == "unknown" else kind)
         if busy: self._skeleton(box, max(1, len(disks or [])))
         self._disk_speed_rows(box)
 
     def _build_programs_section(self, parent):
         box = self.surface(parent=parent, pad=20, pady=(0, 8), hover=C["blue"])
         head = tk.Frame(box, bg=C["surface"]); head.pack(fill="x")
-        self.icon_chip(head, "atualizar", "#2E1F42", "#B98CFF").pack(side="left", padx=(0, 12))
+        self.icon_chip(head, "atualizar", "#2E1F42", "#B98CFF").pack(side="left", padx=(0, 12), anchor="n")
         ht = tk.Frame(head, bg=C["surface"]); ht.pack(side="left", fill="x", expand=True)
         tk.Label(ht, text="Programas desatualizados", bg=C["surface"], fg=C["text"], font=(self.font, 13, "bold")).pack(anchor="w")
         desc = tk.Label(ht, text="Lista os programas instalados que têm versão nova e atualiza os que você escolher, pelo winget do próprio Windows.",
@@ -2233,7 +2348,7 @@ class App(MaintenancePages):
         desc.pack(anchor="w", pady=(3, 0)); self.fluid_wrap(desc, ht, margin=10)
         busy = getattr(self, "_programs_reading", False); res = getattr(self, "program_updates", None)
         updating = getattr(self, "_programs_updating", False)
-        actions = tk.Frame(box, bg=C["surface"]); actions.pack(anchor="w", padx=(46, 0), pady=(12, 0))
+        actions = tk.Frame(box, bg=C["surface"]); actions.pack(anchor="w", padx=(self._indent(box), 0), pady=(12, 0))
         items = res["items"] if res and res.get("ok") and not busy else []
         sel = getattr(self, "_program_sel", None)
         if sel is None: sel = self._program_sel = set()
@@ -2248,17 +2363,17 @@ class App(MaintenancePages):
             self._refresh_prog_sel_btn()
         self.btn(actions, "Procurando…" if busy else ("Procurar de novo" if res is not None else "Procurar atualizações"),
                  "info", self.check_programs, big=True, disabled=busy or updating).pack(side="left")
-        if busy:
-            tk.Label(box, text="Consultando o winget. Leva de 10 segundos a 1 minuto.", bg=C["surface"], fg=C["faint"], font=(self.font, 9)).pack(anchor="w", pady=(12, 0), padx=(46, 0))
+        self.flow_row(actions, box)
+        if busy: self._note(box, "Consultando o winget. Leva de 10 segundos a 1 minuto.")
         if res is None or busy: return
         if not res["ok"]:
-            tk.Label(box, text=res["error"], bg=C["surface"], fg=C["warn"], font=(self.font, 9), wraplength=700, justify="left").pack(anchor="w", pady=(12, 0), padx=(46, 0)); return
+            self._note(box, res["error"], C["warn"]); return
         if not items:
-            tk.Label(box, text="Todos os programas que o winget conhece estão na versão mais nova.", bg=C["surface"], fg=C["ok"], font=(self.font, 10, "bold")).pack(anchor="w", pady=(12, 0), padx=(46, 0)); return
+            self._note(box, "Todos os programas que o winget conhece estão na versão mais nova.", C["ok"], bold=True); return
         tk.Label(box, text=f"{len(items)} {'programa tem' if len(items) == 1 else 'programas têm'} versão nova", bg=C["surface"], fg=C["text"],
-                 font=(self.font, 11, "bold")).pack(anchor="w", pady=(14, 6), padx=(46, 0))
+                 font=(self.font, 11, "bold")).pack(anchor="w", pady=(14, 6), padx=(self._indent(box), 0))
         show_all = getattr(self, "_programs_show_all", False)
-        lst = tk.Frame(box, bg=C["raised"]); lst.pack(fill="x", padx=(46, 0))
+        lst = tk.Frame(box, bg=C["raised"]); lst.pack(fill="x", padx=(self._indent(box), 0))
         for it in (items if show_all else items[:8]):
             row = tk.Frame(lst, bg=C["raised"]); row.pack(fill="x", padx=(10, 14), pady=3)
             var = tk.BooleanVar(value=it["id"] in self._program_sel)
@@ -2276,10 +2391,10 @@ class App(MaintenancePages):
             tk.Label(row, text=f"{it['current']}  →", bg=C["raised"], fg=C["faint"], font=("Consolas", 9), anchor="e").pack(side="right")
         if len(items) > 8:
             self.btn(box, "Mostrar menos" if show_all else f"Mostrar os outros {len(items) - 8}", "soft",
-                     lambda: (setattr(self, "_programs_show_all", not show_all), self._rerender("programas"))).pack(anchor="w", pady=(10, 0), padx=(46, 0))
+                     lambda: (setattr(self, "_programs_show_all", not show_all), self._rerender("programas"))).pack(anchor="w", pady=(10, 0), padx=(self._indent(box), 0))
         tip = tk.Label(box, text="Marque os programas e clique em Atualizar selecionados, ou atualize todos de uma vez. Os programas podem fechar durante a atualização.",
                        bg=C["surface"], fg=C["faint"], font=(self.font, 9), justify="left")
-        tip.pack(anchor="w", pady=(8, 0), padx=(46, 0)); self.fluid_wrap(tip, box, margin=60)
+        tip.pack(anchor="w", pady=(8, 0), padx=(self._indent(box), 0)); self.fluid_wrap(tip, box, margin=60)
 
     def _refresh_prog_sel_btn(self):
         b = getattr(self, "_prog_sel_btn", None)
@@ -2396,7 +2511,7 @@ class App(MaintenancePages):
     def render_applied_summary(self, parent, tasks):
         applied = [t for t in tasks if t.state is True]
         if not applied: return
-        box = self.surface(parent=parent, pad=14, hover=C["ok"], pady=(0, 8))
+        box = self.surface(parent=parent, pad=14, hover=C["ok"], pady=(6, 8))
         head = tk.Frame(box, bg=C["surface"]); head.pack(fill="x")
         icon = tk.Canvas(head, width=26, height=26, bg=C["surface"], highlightthickness=0)
         icon.create_polygon(_round_pts(0, 0, 26, 26, 8), smooth=True, fill=C["ok"], outline="")
@@ -2406,6 +2521,7 @@ class App(MaintenancePages):
         chips = tk.Frame(box, bg=C["surface"]); chips.pack(fill="x", pady=(8, 0))
         for t in applied:
             tk.Label(chips, text=f"✓ {t.title}", bg=C["raised"], fg=C["dim"], font=(self.font, 9, "bold"), padx=8, pady=3).pack(side="left", padx=(0, 6), pady=2)
+        self.flow_row(chips, box, gap=6)
 
     def page_games(self):
         self.header("Jogos", "Adicione qualquer jogo para otimizar e veja os ajustes gerais de jogos e periféricos.")
@@ -2520,16 +2636,16 @@ class App(MaintenancePages):
         self.header("Serviços do Windows", "Estado real de cada serviço nesta máquina, com explicação antes de sugerir desativar.")
         summary = self.surface(pad=18, pady=(16, 8))
         head = tk.Frame(summary, bg=C["surface"]); head.pack(fill="x")
-        self.btn(head, "Verificar serviços", "info", self.verify_services, big=True, pulse=True, icon_data=LUPA_ICON_DATA, icon_size=18).pack(side="right", padx=(16, 0))
+        self.btn(head, "Verificar serviços", "info", self.verify_services, big=True, pulse=True, icon_data=LUPA_ICON_DATA, icon_size=18).pack(**({"side": "right", "padx": (16, 0)} if self._cols() >= 3 else {"side": "bottom", "anchor": "w", "pady": (14, 0)}))
         # Três blocos lado a lado: ativos agora, antes de otimizar (ou catálogo) e quanto diminuiu (ou já desligados).
         tiles = tk.Frame(head, bg=C["surface"]); tiles.pack(side="left", fill="x", expand=True)
         tiles.grid_columnconfigure((0, 1, 2), weight=1, uniform="svc")
         self._svc_tiles = []
         for col in range(3):
-            card = Card(tiles, bg=C["raised"], border="#3A3860", pad=14, outer_bg=C["surface"]); card.grid(row=0, column=col, sticky="nsew", padx=(0, 10))
+            card = Card(tiles, bg=C["raised"], border="#3A3860", pad=12, outer_bg=C["surface"]); card.grid(row=0, column=col, sticky="nsew", padx=(0, 10))
             stripe = tk.Frame(card.content, bg=C["border"], width=4); stripe.pack(side="left", fill="y", padx=(0, 12))
             num = tk.Label(card.content, text="…", bg=C["raised"], fg=C["text"], font=(self.display_font, 24, "bold")); num.pack(anchor="w")
-            cap = tk.Label(card.content, text="", bg=C["raised"], fg=C["dim"], font=(self.font, 9)); cap.pack(anchor="w")
+            cap = tk.Label(card.content, text="", bg=C["raised"], fg=C["dim"], font=(self.font, 9), justify="left"); cap.pack(anchor="w"); self.fluid_wrap(cap, card.content, margin=24, minimum=60)
             self._svc_tiles.append((num, cap, stripe))
         self.services_host = tk.Frame(self.page.body, bg=C["bg"]); self.services_host.pack(fill="x")
         self._render_service_list()
@@ -2559,7 +2675,7 @@ class App(MaintenancePages):
         card.pack(fill="both", expand=True)
         inner = card.content
         top = tk.Frame(inner, bg=C["surface"]); top.pack(fill="x")
-        tk.Label(top, text=label, bg=C["surface"], fg=(C["faint"] if not installed else C["text"]), font=(self.font, 10, "bold"), wraplength=170, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
+        title = tk.Label(top, text=label, bg=C["surface"], fg=(C["faint"] if not installed else C["text"]), font=(self.font, 10, "bold"), wraplength=170, justify="left", anchor="w")
         if not installed:
             StatusBadge(top,"Ausente",bg=C["surface"],fill=C["raised"],fg=C["faint"]).pack(side="right")
         elif start == 4:
@@ -2568,10 +2684,12 @@ class App(MaintenancePages):
             StatusBadge(top,"Manual",bg=C["surface"],fill="#55201F",fg="#FF8A83").pack(side="right")
         else:
             StatusBadge(top,("Rodando" if running == "Running" else SERVICE_START.get(start, "—")),bg=C["surface"],fill="#55201F" if running=="Running" else C["raised"],fg="#FF8A83" if running=="Running" else C["dim"]).pack(side="right")
-        chips = tk.Frame(inner, bg=C["surface"]); chips.pack(fill="x", pady=(6, 0))
+        title.pack(side="left", fill="x", expand=True); self.fluid_wrap(title, title, margin=6, minimum=90)   # depois da etiqueta, que reserva o lugar dela
+        chips = tk.Frame(inner, bg=C["surface"]); chips.pack(fill="x", pady=(6, 0)); self.flow_row(chips, inner, gap=6)
         pill_tag(chips, SERVICE_LEVEL_LABEL[level], (C["faint"] if not installed else LEVEL_COLOR[level]), C["surface"], fill=C["raised"], font=(self.font, 9, "bold")).pack(side="left", padx=(0, 5))
         tk.Label(chips, text=name, bg=C["surface"], fg=C["faint"], font=("Consolas", 8)).pack(side="left")
-        tk.Label(inner, text=why, bg=C["surface"], fg=C["dim"], font=(self.font, 9), wraplength=250, justify="left", anchor="w").pack(anchor="w", pady=(8, 10))
+        reason = tk.Label(inner, text=why, bg=C["surface"], fg=C["dim"], font=(self.font, 9), wraplength=250, justify="left", anchor="w")
+        reason.pack(anchor="w", pady=(8, 10)); self.fluid_wrap(reason, inner, margin=6, minimum=120)
         brow = tk.Frame(inner, bg=C["surface"]); brow.pack(fill="x")
         self.btn(brow, "Detalhes", "ghost", lambda e=entry: self.show_service_details(e)).pack(side="left")
         if installed:
@@ -2995,7 +3113,8 @@ class App(MaintenancePages):
         self.header("Drivers e Atualizações", "Mostra somente os drivers com atualização disponível no Windows Update, com versão atual, versão nova e datas.")
         box = self.surface(pad=20, pady=(16, 8))
         tk.Label(box, text="Gerenciador de Drivers", bg=C["surface"], fg=C["text"], font=(self.font, 14, "bold")).pack(anchor="w")
-        tk.Label(box, text="Pesquise para listar apenas os dispositivos que têm atualização pendente, com a data de publicação de cada pacote.", bg=C["surface"], fg=C["dim"], font=(self.font, 10), wraplength=760, justify="left").pack(anchor="w", pady=(6, 12))
+        intro = tk.Label(box, text="Pesquise para listar apenas os dispositivos que têm atualização pendente, com a data de publicação de cada pacote.", bg=C["surface"], fg=C["dim"], font=(self.font, 10), justify="left")
+        intro.pack(anchor="w", pady=(6, 12)); self.fluid_wrap(intro, box, margin=4)
         actions = tk.Frame(box, bg=C["surface"]); actions.pack(fill="x")
         self.btn(actions, "Pesquisar drivers", "info", self.scan_drivers, big=True, pulse=True, width=190).pack(side="left", padx=(0, 10))
         self.update_all_btn = self.btn(actions, "Atualizar todos", "apply", self.update_all_drivers, big=True, width=190, disabled=True)
@@ -3004,7 +3123,8 @@ class App(MaintenancePages):
         empty = tk.Frame(self.driver_grid_host, bg=C["raised"]); empty.pack(fill="x", pady=(6, 4))
         self.icon_chip(empty, "drivers", "#1B3350", "#4EA8FF", size=46).pack(pady=(22, 8))
         tk.Label(empty, text="Nenhuma pesquisa ainda", bg=C["raised"], fg=C["text"], font=(self.font, 12, "bold")).pack()
-        tk.Label(empty, text="Clique em Pesquisar drivers. O PC Turbo pergunta ao Windows Update quais peças têm driver mais novo.", bg=C["raised"], fg=C["dim"], font=(self.font, 10)).pack(pady=(4, 22))
+        hint = tk.Label(empty, text="Clique em Pesquisar drivers. O PC Turbo pergunta ao Windows Update quais peças têm driver mais novo.", bg=C["raised"], fg=C["dim"], font=(self.font, 10))
+        hint.pack(pady=(4, 22)); self.fluid_wrap(hint, empty, margin=24)
 
     def scan_drivers(self):
         if self.busy: return
@@ -3151,29 +3271,7 @@ class App(MaintenancePages):
 
     def page_restauracao(self):
         self.header('Restauração','Ponto de restauração do Windows e histórico transacional do PC Turbo.')
-        self._build_self_section(self.page.body)
-        rep_box=self.surface(pad=20,pady=(16,8),hover=C['ok'])
-        rh=tk.Frame(rep_box,bg=C['surface']); rh.pack(fill='x')
-        self.icon_chip(rh,'ferramentas','#123528',C['ok']).pack(side='left',padx=(0,12))
-        rt=tk.Frame(rh,bg=C['surface']); rt.pack(side='left',fill='x',expand=True)
-        tk.Label(rt,text='Reparar o Windows',bg=C['surface'],fg=C['text'],font=(self.font,13,'bold')).pack(anchor='w')
-        rdesc=tk.Label(rt,text='Procura arquivos do sistema corrompidos e troca por cópias boas. Use quando o Windows trava, fecha programas sozinho ou mostra erros estranhos.',
-                 bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=620,justify='left')
-        rdesc.pack(anchor='w',pady=(3,0)); self.fluid_wrap(rdesc,rt,margin=10)
-        self.btn(rep_box,'Reparar','apply',self.run_windows_repair,big=True).pack(anchor='w',padx=(46,0),pady=(12,0))
-        last=SETTINGS.get('last_repair') if isinstance(SETTINGS.get('last_repair'),dict) else None
-        if last:
-            try: when=datetime.fromisoformat(str(last.get('at'))).strftime('%d/%m/%Y às %H:%M')
-            except ValueError: when=''
-            color={'ok':C['ok'],'warn':C['warn'],'err':C['risk']}.get(last.get('kind'),C['dim'])
-            tk.Label(rep_box,text=f"Último reparo{(' em '+when) if when else ''}: {last.get('title','')}",bg=C['surface'],fg=color,font=(self.font,9,'bold')).pack(anchor='w',pady=(12,0),padx=(46,0))
-        else:
-            tk.Label(rep_box,text='Leva de 15 a 60 minutos. Usa o DISM e o SFC, as ferramentas do próprio Windows.',bg=C['surface'],fg=C['faint'],font=(self.font,9)).pack(anchor='w',pady=(12,0),padx=(46,0))
-        rp=self.surface(pad=20,pady=(16,8),hover=C['blue'])
-        head0=tk.Frame(rp,bg=C['surface']); head0.pack(fill='x')
-        tk.Label(head0,text='Ponto de restauração do Windows',bg=C['surface'],fg=C['text'],font=(self.font,13,'bold')).pack(side='left')
-        self.btn(head0,'Criar agora','go',self.run_restore_point,big=True).pack(side='right')
-        tk.Label(rp,text='Use isso antes de mudanças importantes. O ponto é criado pelo próprio Windows.',bg=C['surface'],fg=C['dim'],font=(self.font,9),wraplength=700,justify='left').pack(anchor='w',pady=(9,0))
+        self.section_grid([(self._build_self_section, False), (self._build_repair_section, False), (self._build_restore_point_section, False)])
         box=self.surface(pad=20,pady=(7,8),hover=C['warn']); head=tk.Frame(box,bg=C['surface']); head.pack(fill='x')
         actions=JOURNAL.get_actions(); tk.Label(head,text=f'Histórico · {len(actions)} execuções',bg=C['surface'],fg=C['text'],font=(self.font,13,'bold')).pack(side='left')
         self.btn(head,'Desfazer tudo','danger_strong',self.undo_all,big=True).pack(side='right')
@@ -3190,8 +3288,25 @@ class App(MaintenancePages):
                 tk.Label(info,text=f"{when} · {action.get('entries',0)} alterações registradas",bg=C['raised'],fg=C['faint'],font=(self.font, 9)).pack(anchor='w',pady=(2,0))
                 tk.Label(row,text=status_text,bg=C['raised'],fg=status_color,font=(self.font, 9,'bold')).pack(side='left',padx=8)
                 if status!='restored' and action.get('entries',0): self.btn(row,'Restaurar','go',lambda aid=action.get('id'):self.undo_action(aid)).pack(side='right',padx=10)
-        tk.Label(box,text='O histórico da versão 3.x é importado automaticamente como uma única execução.',bg=C['surface'],fg=C['faint'],font=(self.font, 9),wraplength=760,justify='left').pack(anchor='w',pady=(10,0))
+        old=tk.Label(box,text='O histórico da versão 3.x é importado automaticamente como uma única execução.',bg=C['surface'],fg=C['faint'],font=(self.font, 9),justify='left')
+        old.pack(anchor='w',pady=(10,0)); self.fluid_wrap(old,box,margin=6)
         tk.Frame(self.page.body,bg=C['bg'],height=30).pack()
+
+    def _build_repair_section(self, parent):
+        box, actions = self._section(parent, "ferramentas", "#123528", C["ok"], "Reparar o Windows",
+                                     "Procura arquivos do sistema corrompidos e troca por cópias boas. Use quando o Windows trava, fecha programas sozinho ou mostra erros estranhos.")
+        self.btn(actions, "Reparar", "apply", self.run_windows_repair, big=True).pack(side="left")
+        last = SETTINGS.get("last_repair") if isinstance(SETTINGS.get("last_repair"), dict) else None
+        if not last: self._note(box, "Leva de 15 a 60 minutos. Usa o DISM e o SFC, as ferramentas do próprio Windows."); return
+        try: when = datetime.fromisoformat(str(last.get("at"))).strftime("%d/%m/%Y às %H:%M")
+        except ValueError: when = ""
+        color = {"ok": C["ok"], "warn": C["warn"], "err": C["risk"]}.get(last.get("kind"), C["dim"])
+        self._note(box, f"Último reparo{(' em ' + when) if when else ''}: {last.get('title', '')}", color, bold=True)
+
+    def _build_restore_point_section(self, parent):
+        _box, actions = self._section(parent, "restauracao", "#1B3350", C["blue"], "Ponto de restauração do Windows",
+                                      "Use isso antes de mudanças importantes. O ponto é criado pelo próprio Windows.")
+        self.btn(actions, "Criar agora", "go", self.run_restore_point, big=True).pack(side="left")
 
     def undo_action(self,action_id):
         if self.busy: return

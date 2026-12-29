@@ -670,7 +670,8 @@ def put_tile3d(cv, key, size):
     return True
 
 # Ícone de cada otimização pelo que ela mexe (sem entrada: o ícone da tela dela).
-TASK_ICON = {"unpark": "cpu", "turboboost": "cpu", "gpumax": "gpu", "hags": "gpu", "power": "bateria", "fgpriority": "sistema",
+TASK_ICON = {"unpark": "cpu", "turboboost": "cpu", "gpumax": "gpu", "hags": "gpu", "nv_telemetry": "olho", "amd_telemetry": "olho", "intel_telemetry": "olho",
+             "nv_extras": "atualizar", "nv_overlay": "camera", "amd_panel": "inicializacao", "intel_panel": "inicializacao", "amd_events": "servicos", "amd_ulps": "lua", "mpo": "sistema", "power": "bateria", "fgpriority": "sistema",
              "visualfx": "olho", "sysmain": "ram", "hibernate": "lua", "gamemode": "camera", "mmcss": "audio", "cs2prio": "mira",
              "cs2cfg": "mira", "network": "ethernet", "privacy": "olho", "xbox": "xbox", "printer": "impressora",
              "rawinput": "mouse", "hidqueue": "teclado", "usbsuspend": "usb", "stickykeys": "teclado"}
@@ -816,6 +817,10 @@ def draw_line_icon(cv, key, x, y, c):
         cv.create_line(x, y+3, x-6, y-1, x-6, y-3, **L); cv.create_oval(x-8, y-7, x-4, y-3, fill=c, outline=c)
         cv.create_line(x, y+5, x+6, y+1, x+6, y-2, **L); cv.create_rectangle(x+4, y-6, x+8, y-2, fill=c, outline=c)
         cv.create_oval(x-3, y+8, x+3, y+12, fill=c, outline=c)
+    elif key == "loja":   # sacola de compras
+        cv.create_polygon(_round_pts(x-10, y-4, x+10, y+11, 3), smooth=True, fill="", **O)
+        cv.create_line(x-5, y, x-5, y-7, **L); cv.create_line(x+5, y, x+5, y-7, **L)
+        cv.create_arc(x-5, y-12, x+5, y-2, start=0, extent=180, style="arc", **O)
     elif key == "impressora":
         cv.create_polygon(_round_pts(x-11, y-3, x+11, y+6, 2), smooth=True, fill="", **O)
         cv.create_line(x-6, y-3, x-6, y-10, x+6, y-10, x+6, y-3, **L); cv.create_rectangle(x-6, y+3, x+6, y+10, fill="", **O)
@@ -975,11 +980,14 @@ class Scrollable(tk.Frame):
     def __init__(self, parent, bg):
         super().__init__(parent, bg=bg)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
-        self.bar = tk.Scrollbar(self, orient="vertical", command=self.canvas.yview, troughcolor=bg, bg=C["border"], bd=0, highlightthickness=0, activebackground=C["faint"], relief="flat", width=10)
+        slot = tk.Frame(self, bg=bg)   # lugar fixo da barra: quando ela aparecia e sumia mudando a largura, a página podia ficar trocando de altura sem parar e travar
+        self.bar = tk.Scrollbar(slot, orient="vertical", command=self.canvas.yview, troughcolor=bg, bg=C["border"], bd=0, highlightthickness=0, activebackground=C["faint"], relief="flat", width=10)
         self.body = tk.Frame(self.canvas, bg=bg)
-        self.window = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
+        # Largura provisória até a janela abrir: sem ela a página usa a largura do próprio texto, que quebra pela largura da página, e o ajuste não acaba.
+        self.window = self.canvas.create_window((0, 0), window=self.body, anchor="nw", width=900)
         self.canvas.configure(yscrollcommand=self.bar.set)
-        self.canvas.pack(side="left", fill="both", expand=True)
+        slot.configure(width=self.bar.winfo_reqwidth()); slot.pack_propagate(False)
+        slot.pack(side="right", fill="y"); self.canvas.pack(side="left", fill="both", expand=True)
         self.bar.pack(side="right", fill="y")
         self.body.bind("<Configure>", self._resize_body)
         self.canvas.bind("<Configure>", self._resize_canvas)
@@ -1037,18 +1045,58 @@ class Scrollable(tk.Frame):
         if step and abs(step) < 1: step = 1 if step > 0 else -1   # touchpad de precisão
         self.canvas.yview_scroll(int(step), "units")
 
+def section_rows(items, cols):
+    """Divide as seções em linhas equilibradas (5 em 3 colunas = 3 + 2; 4 = 2 + 2). `items`: [(seção, linha inteira?)], na ordem."""
+    rows, run = [], []
+    def flush():
+        n = -(-len(run) // cols); base, extra = divmod(len(run), n) if n else (0, 0)
+        for i in range(n): rows.append([run.pop(0) for _ in range(base + (i < extra))])
+    for item, wide in items:
+        if wide: flush(); rows.append([item])
+        else: run.append(item)
+    flush()
+    return rows
+
+def pack_cards(heights, cols):
+    """Encaixa cartões de alturas diferentes sem deixar vazio dentro deles: os pequenos se empilham ao lado do grande.
+    Devolve faixas; cada faixa é uma lista de colunas, e cada coluna uma lista de índices. A ordem das faixas segue a original."""
+    def band(items, k):
+        """Melhor divisão de `items` em k colunas: (custo, colunas)."""
+        best = None
+        for pick in itertools.product(range(k), repeat=len(items)):
+            if list(dict.fromkeys(pick)) != list(range(k)): continue   # o primeiro cartão fica na primeira coluna, e nenhuma coluna vazia
+            columns = [[i for i, c in zip(items, pick) if c == n] for n in range(k)]
+            sums = [sum(heights[i] for i in c) for c in columns]; tall = max(sums)
+            # Vazio grande num cartão só pesa muito mais que um pouco em cada um (por isso o quadrado).
+            cost = sum((tall - s) ** 2 / len(c) for s, c in zip(sums, columns)) + 900 * (len(items) - k) + 600 * (cols - k)
+            if best is None or cost < best[0]: best = (cost, columns)
+        return best
+    n = len(heights); plan = [(0, [])] + [None] * n
+    for end in range(1, n + 1):
+        for size in range(1, min(6, end) + 1):
+            items = list(range(end - size, end))
+            for k in range(1, min(cols, size) + 1):
+                cost, columns = band(items, k)
+                if k == 1 and cols > 1 and n > 1: cost += 9000   # um cartão pequeno esticado na linha inteira também é vazio
+                cost += plan[end - size][0]
+                if plan[end] is None or cost < plan[end][0]: plan[end] = (cost, plan[end - size][1] + [columns])
+    return plan[n][1]
+
 class CardGrid:
+    """Cartões em até 3 colunas. As linhas são divididas no pack(), já sabendo quantos são: nenhuma termina com buraco."""
     def __init__(self, parent, cols, bg=C["bg"], pad=6):
         self.frame = tk.Frame(parent, bg=bg)
-        self.cols = max(1, cols); self.pad = pad; self._n = 0
-        for c in range(self.cols): self.frame.columnconfigure(c, weight=1, uniform="g")
+        self.cols = max(1, min(3, cols)); self.pad = pad; self._cells = []
     def add(self, builder):
-        r, c = divmod(self._n, self.cols)
-        cell = tk.Frame(self.frame, bg=self.frame.cget("bg"))
-        cell.grid(row=r, column=c, padx=self.pad, pady=self.pad, sticky="nsew")
+        cell = tk.Frame(self.frame, bg=self.frame.cget("bg")); self._cells.append(cell)
         builder(cell)
-        self._n += 1
     def pack(self, **kw):
+        for row in section_rows([(c, False) for c in self._cells], self.cols):
+            # Um quadro por linha: com colunas mescladas (columnspan) o Tk deixava larguras desiguais e às vezes não parava de recalcular.
+            line = tk.Frame(self.frame, bg=self.frame.cget("bg")); line.pack(fill="x")
+            for i, cell in enumerate(row):
+                line.columnconfigure(i, weight=1, uniform="g")
+                cell.grid(in_=line, row=0, column=i, padx=self.pad, pady=self.pad, sticky="nsew"); cell.lift()
         self.frame.pack(**kw)
         return self.frame
 
