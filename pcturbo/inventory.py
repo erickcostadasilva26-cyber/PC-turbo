@@ -70,10 +70,6 @@ def driver_needs_care(d):
     """BIOS e firmware: a troca não pode ser interrompida."""
     return str(d.get("cls", "")).lower() == "firmware" or bool(re.search(r"\bbios\b|firmware", f"{d.get('name', '')} {d.get('title', '')}", re.I))
 
-def startup_icon_file(command):
-    """Extrai o ícone associado ao .exe usando o Windows e mantém cache PNG."""
-    return icon_png_for_file(startup_executable(command))
-
 def display_icon_path(value):
     """Caminho do DisplayIcon do registro, nos formatos que os instaladores usam:
     "C:\\x\\app.exe",0  ·  "C:\\x\\app.exe,0"  ·  C:\\Program Files\\x\\app.exe  ·  %ProgramFiles%\\x\\app.ico."""

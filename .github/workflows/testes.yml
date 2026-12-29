@@ -29,3 +29,19 @@ jobs:
 
       - name: Rodar os testes seguros (não mudam nada no Windows)
         run: python PC_Turbo_v6.py --self-test
+
+  # Aplica, confere e desfaz de verdade cada ajuste que pede administrador. É um Windows que o GitHub joga fora no fim.
+  administrador:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Testar as funções de administrador
+        run: python tools/teste_admin.py

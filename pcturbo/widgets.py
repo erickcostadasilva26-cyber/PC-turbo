@@ -47,7 +47,7 @@ def keyboard_focusable(widget, activate, bg=None):
         widget.configure(takefocus=1, highlightthickness=2, highlightcolor=C["text"], highlightbackground=ring_bg)
     except tk.TclError: return
     for key in ("<Return>", "<KP_Enter>", "<space>"):
-        widget.bind(key, lambda _e: (activate(), "break")[1], add="+")
+        widget.bind(key, lambda *_: (activate(), "break")[1], add="+")
 
 def _round_pts(x1, y1, x2, y2, r):
     r = max(2, min(r, (x2 - x1) / 2, (y2 - y1) / 2))

@@ -96,9 +96,9 @@ def uninstall_flow():
         root.destroy(); return
     remove_data = messagebox.askyesno(APP, "Apagar também o histórico, os registros e as preferências do PC Turbo?\n\n"
                                       "Sem eles, não dá mais para desfazer os ajustes pelo PC Turbo.", default="no", parent=root)
-    uninstall_app(remove_data, write_log)
-    messagebox.showinfo(APP, f"O {APP} foi desinstalado.", parent=root)
-    root.destroy()
+    # A mensagem vem antes: a pasta só pode ser apagada depois que esta janela fechar.
+    messagebox.showinfo(APP, f"O {APP} vai ser removido quando você fechar esta mensagem.", parent=root)
+    root.destroy(); uninstall_app(remove_data, write_log)
 
 def run_app():
     """Chamado pelo PC_Turbo_v6.py."""

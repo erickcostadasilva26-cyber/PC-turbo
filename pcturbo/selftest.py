@@ -295,12 +295,49 @@ def self_test():
             done, failed = run_winget_updates([py, {"name": "A", "id": "A.A"}], lambda *_: None, wait=lambda s: None)
         finally: _dg.run = orig
         return calls == ["A.A", "A.A"] and [d["id"] for d in done] == ["A.A"] and failed[0][0] is py and "PC Turbo" in failed[0][1]
+    _it = lambda n, c, a: {"id": n, "name": n, "current": c, "available": a}
+    def _meter():
+        """2 MB/s de um arquivo de 100 MB: falta 45 s aos 5 s; contador que dá a volta; fim; rede parada; sem leitura."""
+        mb = 2**20; m = DownloadMeter(); start = 2**32 - 3 * mb   # dá a volta no meio
+        for t in range(6): r = m.step(t, (start + 2 * mb * t) % 2**32, 100 * mb)
+        first = r[0] == "Baixando: 10.0 MB de 100.0 MB\nFaltam cerca de 45 segundos" and 0.09 < r[1] < 0.1
+        for t in range(6, 20): r = m.step(t, (start + 10 * mb) % 2**32, 100 * mb)
+        stopped = r[0].startswith("Instalando, ou")
+        done = m.step(20, (start + 101 * mb) % 2**32, 100 * mb)[0] == "Instalando…"
+        return first and stopped and done and DownloadMeter().step(1, None, 5) == (None, 0)
+    check("winget: tempo restante do download", _meter)
+    check("winget: tempo restante arredondado", lambda: [rough_time(s) for s in (2, 41, 58, 200, 3900)] == ["Faltam cerca de 5 segundos", "Faltam cerca de 45 segundos", "Falta cerca de 1 minuto", "Faltam cerca de 3 minutos", "Faltam cerca de 1 h 05 min"])
+    check("winget: programa aberto que não trocou de versão espera; versão ainda mais nova volta para a lista", lambda: [[x["id"] for x in part] for part in confirm_updates(
+        [_it("Git", "1", "2"), _it("ChatGPT", "1", "2"), _it("Java", "1", "2"), _it("Vim", "1", "2")],
+        [_it("ChatGPT", "1", "2"), _it("Java", "1.9", "2"), _it("Vim", "2", "3"), _it("Zip", "1", "2")])] == [["Git", "Java", "Vim"], ["ChatGPT"], ["Vim", "Zip"]] and [[x["id"] for x in part] for part in confirm_updates([_it("A", "1", "2")], [_it("A", "1", "3")])] == [[], ["A"], []])
+    check("acentos: saída do Prompt em português (página 850) e em UTF-8", lambda: SIM is False or decode_output(b"M\xa0ximo") == decode_output("Máximo".encode()) == "Máximo")
+    def _undo_states():
+        """Reverter um ajuste tira a execução dele da conta; "Desfazer tudo" não chama de desfeito o que não tem desfazer."""
+        j = Journal.__new__(Journal); j.entries, j.actions, j.current_action, j._key = [], [], None, ("teste", b"k" * 32); j.save = lambda: True; j._restore_entry = lambda e, log: True
+        a = j.begin_action("ajuste"); j._append({"kind": "reg", "key": "K|a"}); j.end_action(a)
+        b = j.begin_action("limpeza"); j.end_action(b); j.undo_entries(list(j.entries), lambda _l: None)
+        c = j.begin_action("outro"); j._append({"kind": "reg", "key": "K|b"}); j.end_action(c); j.undo_all(lambda _l: None)
+        return [x["status"] for x in j.actions] == ["restored", "completed", "restored"]
+    check("histórico: reverter e desfazer tudo deixam o estado certo", _undo_states)
     check("winget: tenta de novo se outra instalação está rodando; não atualiza o próprio Python", _retry_and_self)
     # ---- Diagnóstico, programas, relatório, instalação e atualização ----
     _dev = problem_devices([{"name": "Placa X", "code": 28}, {"name": "Mouse", "code": 45}, {"name": "Placa X", "code": 28},
                             {"name": "Webcam", "code": 22}, {"name": "Áudio", "code": 0}, {"name": "Rede", "code": "14"}, {"name": None, "code": 99}])
     check("dispositivos: ignora desconectado e sem erro, junta repetidos", lambda: [d["name"] for d in _dev] == ["Dispositivo sem nome", "Placa X", "Rede", "Webcam"]
           and _dev[1]["why"].startswith("O driver não está instalado") and _dev[-1]["kind"] == "disabled")
+    def _sigs():
+        """(idade antes, resposta padrão, resposta da Microsoft, idade depois de cada uma) -> resultado."""
+        def one(age, codes, after):
+            left = list(zip(codes, after)); now = [age]
+            def fake_ps(cmd, timeout=0, **_k):
+                if "Update-MpSignature" in cmd: code, now[0] = left.pop(0); return code, ""
+                return 0, json.dumps({"ok": True, "sig_age": now[0]})
+            g = defender_update_signatures.__globals__; old = g["ps"]; g["ps"] = fake_ps
+            try: st, d = defender_update_signatures(lambda _l: None, wait=lambda _s: None); return st, d["sig_age"], len(left)
+            finally: g["ps"] = old
+        return [one(20, (0, 0), (0, 0)), one(20, (0, 0), (20, 1)), one(20, (0, 0), (20, 20)), one(20, (1, 1), (20, 20)), one(2, (1, 1), (2, 2))] == [
+            ("ok", 0, 1), ("ok", 1, 0), ("igual", 20, 0), ("falhou", 20, 0), ("falhou", 2, 0)]
+    check("Defender: só diz que atualizou se a versão mudou; tenta direto da Microsoft", _sigs)
     check("Defender: outro antivírus não é alerta", lambda: defender_verdict({"ok": True, "mode": "Passive Mode", "products": ["Kaspersky", "Windows Defender"]})[0] == "ok")
     check("Defender: tempo real desligado e definições velhas", lambda: defender_verdict({"ok": True, "enabled": True, "realtime": False})[0] == "err"
           and defender_verdict({"ok": True, "enabled": True, "realtime": True, "sig_age": 12})[0] == "warn"

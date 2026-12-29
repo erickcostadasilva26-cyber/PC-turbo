@@ -96,10 +96,16 @@ class MaintenancePages:
                 res, err = None, ex; self.console(f"erro em {flag}: {ex}")
             def finish():
                 flags[flag] = False
-                if on_done: on_done(res, err)
-                self._rerender(page)
+                try:
+                    if on_done: on_done(res, err)
+                finally: self._rerender(page)
             self.ui(finish)
         threading.Thread(target=thread, daemon=True).start()
+
+    def _reread(self, flag, read):
+        """Depois de mudar algo, lê de novo. Se uma leitura começou antes da mudança, espera ela sair: o resultado dela já é velho."""
+        if self._flag(flag): self.root.after(400, lambda: self._reread(flag, read))
+        else: read()
 
     def _section(self, parent, icon, fill, color, title, desc, pady=(0, 8)):
         """Cartão padrão das seções novas: ícone, título, descrição que quebra com a largura e uma linha de botões."""
@@ -223,11 +229,16 @@ class MaintenancePages:
         if d:
             kind, title, note = defender_verdict(d)
             if kind == "ok": good.append((title, note, [self._done_label("✓ Protegido"), self._act("Atualizando…" if self._flag("defender_sig") else "Atualizar", "ghost", *renew[1:])]))
-            else: bad.append((title, note, (renew[0], "go", *renew[1:]) if d.get("realtime") else None))
+            else:
+                tried = getattr(self, "defender_sig_result", None)
+                if tried in ("igual", "falhou") and d.get("realtime"):
+                    note = (f"O Windows aceitou o pedido, mas as definições continuam com {d.get('sig_age')} dias." if tried == "igual" else f"O Windows não conseguiu baixar, e as definições continuam com {d.get('sig_age')} dias.")
+                    note += " Em PC de empresa, quem libera é o TI. Em casa, confira a internet e o Windows Update."
+                bad.append((title, note, (renew[0], "go", *renew[1:]) if d.get("realtime") else None))
         if dev and dev["ok"]:
             for x in dev["items"]:
                 if x["kind"] == "disabled": good.append((x["name"], "Alguém desativou este dispositivo. Se foi você, está certo.", [self._done_label("Desativado", C["dim"])]))
-                else: bad.append((x["name"], f"{x['why']}. {x['tip']} (código {x['code']}).", ("Procurar driver", "danger", lambda: self.show("drivers"), False) if x["kind"] == "driver" else None))
+                else: bad.append((x["name"], f"{x['why']} {x['tip']} (código {x['code']})", ("Procurar driver", "danger", lambda: self.show("drivers"), False) if x["kind"] == "driver" else None))
             if not dev["items"]: good.append(("Dispositivos", "Nenhuma peça com erro.", [self._done_label("✓ Certo")]))
         elif dev: good.append(("Dispositivos", "O Windows não respondeu. Use Verificar de novo.", [self._done_label("Sem leitura", C["dim"])]))
         off = bool(pr and pr.get("start") == "Disabled"); fixing = self._flag("printfix")
@@ -238,7 +249,9 @@ class MaintenancePages:
                 if x["stuck"]: bad.append((x["name"], f"Impressão travada, com {_count(x['jobs'], 'documento', 'documentos')} na fila.", ("Destravando…" if fixing else "Destravar", "danger", self.fix_print, fixing)))
             free = sum(not x["stuck"] for x in pr["printers"])
             if free: good.append(("Impressoras", f"{_count(free, 'impressora', 'impressoras')} sem nada travado.", [self._done_label("✓ Livre")]))
-        if wu and wu.get("ok") and not wu["items"]: good.append(("Atualizações do Windows", "O Windows está em dia.", [self._done_label("✓ Em dia")]))
+        if wu and wu.get("ok") and not wu["items"]:
+            good.append(("Atualizações do Windows", "Falta só reiniciar o PC para terminar.", [self._done_label("Reinicie", C["warn"])]) if getattr(self, "_wu_done", None)
+                        else ("Atualizações do Windows", "O Windows está em dia.", [self._done_label("✓ Em dia")]))
         again = ("Verificar de novo", "info", lambda: (self.check_devices(), self.check_defender(), self.check_print()))
         if bad: self._band("r", f"{_count(len(bad), 'problema encontrado', 'problemas encontrados')}", "; ".join(b[0] for b in bad), bad[0][2][:3] if len(bad) == 1 and bad[0][2] else again)
         elif reading: self._band("b", "Verificando seu PC…", "Leva alguns segundos. Nada é alterado.")
@@ -286,12 +299,18 @@ class MaintenancePages:
 
     # ---------------------------------------------------------------- Defender
     def check_defender(self):
-        self._run_bg("defender", "diagnostico", read_defender, lambda r, e: setattr(self, "defender_result", r or {"ok": False}))
+        self._run_bg("defender", "diagnostico", read_defender, lambda r, e: self._set_defender(r or {"ok": False}))
+
+    def _set_defender(self, d):
+        self.defender_result = d; self._render_defender_pill()   # a etiqueta do Painel acompanha
 
     def defender_signatures(self):
         if self._need_admin(): return
-        self._run_bg("defender_sig", "diagnostico", lambda: defender_update_signatures(self.console),
-                     lambda ok, e: (self.toast("Definições de vírus atualizadas." if ok else "Não foi possível atualizar as definições. Veja o Registro.", "ok" if ok else "warn"), self.check_defender()))
+        def done(res, err):
+            st, d = res or ("falhou", None); self.defender_sig_result = st
+            if d: self._set_defender(d)   # a leitura feita depois da tentativa: a tela muda junto com o aviso
+            self.toast({"ok": "Definições de vírus atualizadas.", "igual": "O Windows aceitou, mas as definições não mudaram. Veja em Diagnóstico."}.get(st, "Não foi possível atualizar as definições. Veja o Registro."), "ok" if st == "ok" else "warn")
+        self._run_bg("defender_sig", "diagnostico", lambda: defender_update_signatures(self.console), done)
 
     def defender_scan(self):
         if self._need_admin(): return
@@ -301,12 +320,15 @@ class MaintenancePages:
             if not ok: msg, kind = "A verificação não terminou. Veja o Registro.", "warn"
             elif threats: msg, kind = f"O Defender encontrou {threats} {'ameaça' if threats == 1 else 'ameaças'}. Abra Segurança do Windows para ver o que fazer.", "err"
             else: msg, kind = "Verificação rápida concluída: nenhuma ameaça encontrada.", "ok"
-            self.defender_scan_result = (msg, {"ok": C["ok"], "warn": C["warn"], "err": C["risk"]}[kind]); self.toast(msg, kind); self.check_defender()
+            self.defender_scan_result = (msg, {"ok": C["ok"], "warn": C["warn"], "err": C["risk"]}[kind]); self.toast(msg, kind); self._reread("defender", self.check_defender)
         self._run_bg("defender_scan", "diagnostico", lambda: defender_quick_scan(self.console), done)
 
     # ---------------------------------------------------------------- Windows Update
     def check_wu(self):
-        self._run_bg("wu", "diagnostico", read_windows_updates, lambda r, e: (setattr(self, "wu_result", r or {"ok": False, "items": []}), setattr(self, "_wu_sel", set())))
+        def done(r, e):
+            r = r or {"ok": False, "items": []}; waiting = getattr(self, "_wu_done", ())   # instaladas que esperam o reinício: o Windows ainda lista
+            self.wu_result = dict(r, items=[it for it in r["items"] if it["title"] not in waiting]); self._wu_sel = set()
+        self._run_bg("wu", "diagnostico", read_windows_updates, done)
 
     def _build_wu_section(self, parent):
         box, actions = self._section(parent, "atualizar", "#2E1F42", "#B98CFF", "Atualizações do Windows",
@@ -326,7 +348,7 @@ class MaintenancePages:
         if last: self._note(box, last[0], last[1], bold=True)
         if res is None: return
         if not res.get("ok"): self._note(box, "O Windows Update não respondeu. Confira a internet e tente de novo.", C["warn"]); return
-        if not items: self._note(box, "O Windows está em dia.", C["ok"], bold=True); return
+        if not items: self._note(box, *(("Falta só reiniciar o PC para terminar.", C["warn"]) if getattr(self, "_wu_done", None) else ("O Windows está em dia.", C["ok"])), bold=True); return
         lst = tk.Frame(box, bg=C["raised"]); lst.pack(fill="x", padx=(self._indent(box), 0), pady=(10, 0))
         for it in items:
             row = tk.Frame(lst, bg=C["raised"]); row.pack(fill="x", padx=(10, 14), pady=3)
@@ -351,7 +373,9 @@ class MaintenancePages:
             else:
                 msg = f"{len(res['ok'])} instaladas" + (f", {len(res['failed'])} falharam" if res["failed"] else "") + (". Reinicie o PC para terminar." if res["reboot"] else ".")
                 color = C["ok"] if not res["failed"] else C["warn"]
-            self.wu_install_result = (msg, color); self.toast(msg, "ok" if color == C["ok"] else "warn"); self.wu_result = None
+            self.wu_install_result = (msg, color); self.toast(msg, "ok" if color == C["ok"] else "warn")
+            if res and res["reboot"]: self._wu_done = getattr(self, "_wu_done", set()) | set(res["ok"])
+            self._reread("wu", self.check_wu); self._reread("defender", self.check_defender)   # as definições de vírus também vêm por aqui
         self._run_bg("wu_install", "diagnostico", lambda: install_windows_updates([it["title"] for it in items], self.console), done)
 
     # ---------------------------------------------------------------- Consertos rápidos
@@ -367,6 +391,7 @@ class MaintenancePages:
             results[key] = quick_fix_message(key, *(res or ("FAIL", "")))
             self.toast(results[key][0], results[key][1])
             if key == "atualizacoes" and res and res[0] == "OK": self.wu_result = None   # a lista antiga já não vale
+            self._reread("devices", self.check_devices)
         self._run_bg("fix_" + key, page, lambda: run_quick_fix(key, self.console), done)
 
     # ================================================================ Placa de vídeo
@@ -448,16 +473,21 @@ class MaintenancePages:
 
     def repair_net(self):
         if self._flag("netfix") or self._need_admin(): return
+        if self.busy: self.toast("Aguarde a tarefa atual terminar.", "info"); return
         if not messagebox.askyesno(APP, "Reparar a rede?\n\nReseta o Winsock, o TCP/IP e o cache de DNS. A internet pode cair por alguns segundos "
                                    "e o PC precisa reiniciar para terminar. IP fixo e alguns VPNs precisam ser configurados de novo. Isso não tem desfazer.", parent=self.root): return
         if not self.console_visible: self.toggle_console()
+        self.busy = True
         def work():
-            aid = JOURNAL.begin_action("Reparar a rede")
-            ok = repair_network(self.console)
-            JOURNAL.end_action(aid, "completed" if ok else "failed", "Winsock, TCP/IP e cache de DNS")
-            return ok
+            try:
+                aid = JOURNAL.begin_action("Reparar a rede")
+                ok = repair_network(self.console)
+                JOURNAL.end_action(aid, "completed" if ok else "failed", "Winsock, TCP/IP e cache de DNS")
+                return ok
+            finally: self.busy = False
         def done(ok, err):
             msg, color = ("Rede reparada. Reinicie o PC para terminar.", C["ok"]) if ok else ("Parte do reparo falhou. Veja o Registro.", C["warn"])
+            if ok: self.net_result = None   # a medição de antes do reparo já não vale
             self.netfix_result = (msg, color); self.toast(msg, "ok" if ok else "warn")
         self._run_bg("netfix", "rede", work, done)
 
@@ -621,11 +651,16 @@ class MaintenancePages:
         self.header("Programas", "Atualize, instale e desinstale programas. Tudo vem do winget, o instalador da Microsoft.")
         res = getattr(self, "program_updates", None); reading = getattr(self, "_programs_reading", False); updating = getattr(self, "_programs_updating", False)
         items = res["items"] if res and res.get("ok") and not reading else []; n = len(items); again = ("Procurar de novo", "info", self.check_programs)
+        waiting = [] if reading or updating else getattr(self, "programs_waiting", [])
         if updating: self._band("b", "Atualizando seus programas…", "Os grandes podem levar vários minutos. Não desligue o PC.")
         elif reading or res is None: self._band("b", "Procurando versões novas…", "Leva de 10 segundos a 1 minuto. Nada é instalado agora.")
         elif not res.get("ok"): self._band("b", "Não deu para procurar versões novas", res.get("error") or "O winget não respondeu.", again)
         elif n: self._band("g", f"{_count(n, 'programa tem', 'programas têm')} versão nova", "Salve o que estiver aberto: alguns programas fecham para atualizar.", ("Atualizar" if n == 1 else f"Atualizar os {n}", "go", lambda: self.update_programs(list(items))))
+        elif waiting: self._band("y", "Falta fechar o programa", "A atualização só termina quando o programa é fechado.", again)
         else: self._band("g", "Seus programas estão em dia", "Todos os que o winget conhece estão na versão mais nova.", again)
+        if waiting: self._lanes([(1, [("y", "Falta fechar o programa", "O winget terminou, mas o Windows ainda mostra a versão antiga.",
+            [(it["name"], f"De {it['current']} para {it['available']}. {self._waiting_text(it)}", [] if it.get("reboot") else [self._act("Já fechei, terminar", "go", lambda it=it: self.update_programs([it], ask=False))],
+             lambda row, it=it: self._program_icon(row, it, 32)) for it in waiting])])])
         if items: self.section_grid([(self._build_programs_section, True)])
         saving = self._flag("backup"); last = getattr(self, "backup_result", None); keys = getattr(self, "_backup_keys", False)
         def key_box(row):
@@ -645,7 +680,8 @@ class MaintenancePages:
                            [self._act("Carregando…" if listing else "Mostrar lista", "info", self._list_installed, listing)])])])])
         self.section_grid([(b, True) for b, show in ((self._build_install_section, finding or found), (self._build_uninstall_section, listing or installed)) if show])
         tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
-        if res is None and not reading and not updating: self.root.after(360, self.check_programs)   # só lê
+        # só lê. Com programa esperando ser fechado, confere a cada visita: o aviso some sozinho quando a versão muda
+        if not reading and not updating and (res is None or (waiting and not getattr(self, "_quiet_render", False))): self.root.after(360, self.check_programs)
 
     def _search_install(self, text):
         self._install_query = text.strip()
@@ -665,6 +701,7 @@ class MaintenancePages:
         installing = getattr(self, "_installing_id", None)
         for it in res["items"][:12]:
             label = "Instalando…" if installing == it["id"] else "Instalar"
+            if it["id"] in getattr(self, "_installed_now", ()): self._row(box, it["name"], [(f"{it['id']} · versão {it['version'] or '—'}", None)], "Instalado", "ok"); continue
             self._row(box, it["name"], [(f"{it['id']} · versão {it['version'] or '—'}", None)],
                       button=(label, "apply" if not installing else "ghost", (lambda it=it: self.install_program(it)) if not installing else (lambda: None)))
 
@@ -676,7 +713,9 @@ class MaintenancePages:
         def done(ok, err):
             self._installing_id = None
             self.toast(f"{it['name']} instalado." if ok else f"Não foi possível instalar {it['name']}. Veja o Registro.", "ok" if ok else "warn")
-            if ok: self.installed_result = None
+            if ok:
+                self._installed_now = getattr(self, "_installed_now", set()) | {it["id"]}
+                if getattr(self, "installed_result", None): self._reread("wlist", self._list_installed)
         self._run_bg("winstall", "programas", lambda: winget_run(winget_install_cmd(it["id"], it.get("source")), self.console, f"instalar {it['name']}"), done)
 
     def _build_uninstall_section(self, parent):
@@ -717,11 +756,25 @@ class MaintenancePages:
         if not messagebox.askyesno(APP, f"Desinstalar {it['name']}?\n\nIsso não é desfeito pelo PC Turbo. Para ter o programa de volta, será preciso instalar de novo.", parent=self.root): return
         if not self.console_visible: self.toggle_console()
         self._uninstalling_id = it["id"]
-        def done(ok, err):
-            self._uninstalling_id = None
+        def work():
+            ok = winget_run(winget_uninstall_cmd(it["id"]), self.console, f"desinstalar {it['name']}")
+            for pause in (0, 5):   # quem decide é a lista: há desinstalador que termina depois, e há o que tira o programa e devolve erro
+                time.sleep(pause); now = winget_installed()
+                if not now.get("ok") or all(x["id"] != it["id"] for x in now["items"]): break
+            self._refresh_space(); return ok, now
+        def done(res, err):
+            ok, now = res or (False, None); self._uninstalling_id = None
+            if now and now.get("ok"):
+                self.installed_result = now; left = any(x["id"] == it["id"] for x in now["items"]); stuck = ok and left; ok = not left
+                if stuck:
+                    self.toast(f"O desinstalador terminou, mas {it['name']} ainda aparece como instalado. Veja se ficou uma janela dele aberta e use Recarregar.", "warn"); return
+            if ok:
+                self._installed_now = getattr(self, "_installed_now", set()) - {it["id"]}
+                if (getattr(self, "program_updates", None) or {}).get("ok"): self.program_updates["items"] = [x for x in self.program_updates["items"] if x["id"] != it["id"]]
+                self.programs_waiting = [x for x in getattr(self, "programs_waiting", []) if x["id"] != it["id"]]
             self.toast(f"{it['name']} foi desinstalado." if ok else f"Não foi possível desinstalar {it['name']}. Alguns programas só saem pelo próprio desinstalador, em Configurações > Aplicativos.", "ok" if ok else "warn")
             if ok and getattr(self, "installed_result", None): self.installed_result["items"] = [x for x in self.installed_result["items"] if x["id"] != it["id"]]
-        self._run_bg("wuninstall", "programas", lambda: winget_run(winget_uninstall_cmd(it["id"]), self.console, f"desinstalar {it['name']}"), done)
+        self._run_bg("wuninstall", "programas", work, done)
 
     def make_backup(self, with_keys):
         folder = os.path.join(output_folder(), f"Backup antes de formatar {datetime.now().strftime('%Y-%m-%d_%H%M')}")
@@ -809,7 +862,7 @@ class MaintenancePages:
             self.cache_receipt = clean_app_caches(apps, running, self.console)
             try: save_receipt(self.cache_receipt)
             except OSError as ex: self.console(f"o recibo não foi salvo: {ex}")
-            self._scan_caches()
+            self._scan_caches(); self._refresh_space()
             return self.cache_receipt
         def done(r):
             if r: self.toast(receipt_summary(r), "ok" if r["bytes"] else "warn", icon="limpeza")
@@ -870,8 +923,8 @@ class MaintenancePages:
                 return CheckBadge(row, var, bg=C["surface"], size=24)
             return make
         safe = [(it["label"], self.CLEAN_TEXT.get(it["label"], ""), [self._done_label(human(it["stats"]["bytes"]), C["text"]), check(it)]) for it in data or () if it["safe"]]
-        exe, on, last = running_exe(), bool(SETTINGS.get("auto_clean")), SETTINGS.get("last_auto_clean")
-        text = "Toda segunda ao meio-dia. Se o PC estiver desligado, roda na próxima vez que você abrir o PC Turbo." if exe else "Só funciona no PC Turbo instalado (o .exe)."
+        exe, on, last = running_installed(), bool(SETTINGS.get("auto_clean")), SETTINGS.get("last_auto_clean")
+        text = "Toda segunda ao meio-dia. Se o PC estiver desligado, roda na próxima vez que você abrir o PC Turbo." if exe else "Só funciona no PC Turbo instalado. Instale em Restauração."
         if last: text += f"\nÚltima: {str(last.get('at', ''))[:16].replace('T', ' às ')}, {human(last.get('bytes', 0))} liberados."
         safe.append(("Limpar sozinho toda semana", text, ([self._done_label("✓ Ligado")] if on else []) + ([self._act("Desligar" if on else "Ligar", "ghost" if on else "go", lambda: self._set_auto_clean(not on))] if exe else [])))
         caches, space, dups = (getattr(self, k, None) for k in ("caches_result", "space_result", "dups_result"))
@@ -903,18 +956,17 @@ class MaintenancePages:
         if not selected or not messagebox.askyesno(APP, f"Apagar os arquivos temporários?\n\n{names}\n\nEles não voltam, mas são refeitos quando necessário.", parent=self.root): return
         self.busy = True; self.work_popup("Limpando o PC")
         def work():
-            removed = failed = freed = 0
+            removed = freed = 0
             try:
                 for index, item in enumerate(selected, 1):
                     self.ui(self.set_status, f"Limpando {item['label']}…", index * 100 / len(selected))
                     count, bytes_freed = purge_dir(item["path"], self.console, item["label"])
                     removed += count; freed += bytes_freed
-                    failed += max(0, int(item.get("stats", {}).get("files", 0)) - count)
-                self.ui(self.toast, f"Limpeza concluída: {removed} itens removidos e {human(freed)} liberados.", "ok" if not failed else "warn")
+                self.ui(self.toast, f"Limpeza concluída: {removed} itens removidos e {human(freed)} liberados.", "ok")
             except Exception as ex:
                 self.console(f"falha na limpeza rápida: {ex}"); self.ui(self.toast, "Não foi possível concluir a limpeza.", "warn")
             finally:
-                self.busy = False; self.ui(self.set_status, "Pronto.", 0); self.ui(self._scan_cleanup)
+                self._refresh_space(); self.busy = False; self.ui(self.set_status, "Pronto.", 0); self.ui(self._reread, "cleanscan", self._scan_cleanup)
         threading.Thread(target=work, daemon=True).start()
 
     def _build_space_section(self, parent):
@@ -1172,6 +1224,9 @@ class MaintenancePages:
         def work():
             code, out = kill_processes(g["pids"])
             self.console(f"fechar {g['name']} ({n}): código {code} {str(out or '').strip()[:200]}")
+            if code:   # o taskkill reclama dos processos que já caíram junto com o principal: vale o que sobrou
+                time.sleep(1); rows = read_processes()
+                if rows is not None and not {r["id"] for r in rows if r["name"].lower() == g["name"].lower()} & set(g["pids"]): code = 0
             self.toast(f"{g['label']} foi fechado." if code == 0 else f"Não deu para fechar tudo de {g['label']}. Veja o Registro.", "ok" if code == 0 else "warn")
         threading.Thread(target=work, daemon=True).start()
 
@@ -1228,7 +1283,7 @@ class MaintenancePages:
         def done(res):
             disks, space, defender = res
             if disks is not None and getattr(self, "disk_health", None) is None: self.disk_health = disks   # a tela já abre com a leitura
-            if defender is not None and getattr(self, "defender_result", None) is None: self.defender_result = defender
+            if defender is not None and getattr(self, "defender_result", None) is None: self._set_defender(defender)
             alerts = health_alerts(disks, space, defender)
             for page, text in alerts:
                 self.console(f"aviso na abertura: {text}")
@@ -1239,6 +1294,8 @@ class MaintenancePages:
     # ---------------------------------------------------------------- Limpeza automática (semanal)
     def _auto_clean_on_open(self):
         """Ao abrir: mostra o que a limpeza semanal fez; se ela atrasou (PC desligado), roda agora em segundo plano."""
+        if SETTINGS.get("auto_clean") and running_installed():   # refaz a tarefa: até a 6.6.2 ela era criada sem o que o Windows exige para rodar
+            threading.Thread(target=lambda: auto_clean_set(running_exe(), True), daemon=True).start()
         last = SETTINGS.get("last_auto_clean") or {}
         if last and not last.get("seen"):
             save_settings(last_auto_clean=dict(last, seen=True))

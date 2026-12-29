@@ -1,5 +1,33 @@
 # O que mudou no PC Turbo
 
+## 6.6.3 — dezembro de 2026
+
+**Novidades**
+- Programas: enquanto atualiza, mostra quanto já baixou e quanto tempo falta, com a barra andando.
+
+**Correções**
+- Proteção contra vírus: dizia "atualizadas" sem conferir, e a tela continuava em "desatualizada". Agora confere a versão, tenta também direto da Microsoft e, se nada mudar, explica o motivo.
+- Proteção contra vírus: em PC que nunca fez uma verificação, a leitura falhava.
+- Programas: o que foi atualizado sai da lista na hora. Se o programa estava aberto e o Windows ainda mostra a versão antiga, aparece em "Falta fechar o programa", com um botão que termina a troca. O aviso some sozinho quando a versão muda.
+- Desinstalar confere se o programa saiu mesmo. Instalar mostra "Instalado" no lugar do botão.
+- Windows Update e Drivers: o que já foi instalado sai da lista e, se faltar reiniciar, a tela avisa.
+- Drivers: o Diagnóstico e a Placa de vídeo leem de novo depois da troca.
+- Início e Painel: espaço livre e programas que abrem com o Windows mudam logo depois de limpar, desinstalar ou desfazer.
+- Serviços: ligar ou desligar também atualiza o ajuste em Otimizações.
+- Rede: a medição antiga some depois do reparo.
+- Programas da Store com serviço de fundo, como o ChatGPT: "Já fechei, terminar" também para esse serviço, que segurava a versão antiga mesmo com o programa fechado.
+- Serviços: religar e desfazer valem na hora. Antes o Windows só percebia depois de reiniciar, e a impressão não voltava.
+- Mouse, animações e teclas de acessibilidade: valem na hora, sem sair da conta.
+- Perfil multimídia: usa 10%, o menor valor que o Windows aceita. O 0 de antes era ignorado, por isso o ajuste pode aparecer para aplicar de novo.
+- Drivers: sem internet, dizia "em dia". Agora avisa que não deu para pesquisar.
+- Limpeza semanal: a tarefa agendada não tinha permissão para rodar sozinha.
+- Restauração: ajuste revertido sai da conta de mudanças, e "Desfazer tudo" não chama de desfeito o que não tem volta.
+- Ponto de restauração: só diz que criou depois de conferir.
+- Desinstalar o PC Turbo apaga a pasta e a tarefa semanal; antes a pasta podia ficar.
+- Inicialização abre sem travar a janela. O Painel não sugere mais ajuste do CS2 em PC sem o jogo.
+- Acentos certos no nome do plano de energia.
+- Jogos: jogo desfeito em Restauração não aparece mais com prioridade alta, e dá para remover ou aplicar de novo.
+
 ## 6.6.2 — dezembro de 2026
 
 **Novidades**

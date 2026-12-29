@@ -304,6 +304,60 @@ def run_winget_updates(items, log, progress=lambda i, n, it: None, wait=time.sle
             failed.append((it, why)); log(f"falhou      {it['name']}: {why}")
     return done, failed
 
+def rough_time(secs):
+    """Tempo restante arredondado: número exato mudaria a cada segundo e não seria verdade."""
+    if secs < 55: n = max(5, int(-(-secs // 5) * 5)); return f"Faltam cerca de {n} segundos"
+    mins = max(1, round(secs / 60))
+    if mins < 60: return "Falta cerca de 1 minuto" if mins == 1 else f"Faltam cerca de {mins} minutos"
+    return f"Faltam cerca de {mins // 60} h {mins % 60:02d} min"
+
+class DownloadMeter:
+    """Quanto falta de um download, pelo que o PC recebe da internet. O winget não informa o andamento quando roda escondido.
+    shortcut: conta tudo o que chega no PC, então outro download ao mesmo tempo adianta a conta; trocar se o winget voltar a informar."""
+    WINDOW, SLOW = 8, 100 * 1024
+    def __init__(self): self.last, self.total, self.samples = None, 0, []
+
+    def step(self, now, count, size=None):
+        """count: leitura de network_bytes(). Devolve (texto, fração de 0 a 1), ou (None, 0) enquanto não há o que dizer."""
+        if count is None: return None, 0
+        if self.last is not None:
+            delta = (count - self.last) & 0xFFFFFFFF
+            if delta < 2**31: self.total += delta   # maior que isso: a placa mudou (Wi-Fi para cabo, VPN)
+        self.last = count
+        self.samples = [s for s in self.samples if now - s[0] <= self.WINDOW] + [(now, self.total)]
+        span = now - self.samples[0][0]
+        if span < 5 or self.total < 8 * 2**20: return None, 0   # antes disso é só o movimento normal da internet do PC
+        speed = (self.total - self.samples[0][1]) / span
+        if size and self.total >= size: return "Instalando…", 1
+        if span >= self.WINDOW - 1 and speed < self.SLOW: return "Instalando, ou esperando a internet…", 0.95   # app da Store baixa só o que mudou: acaba antes do tamanho cheio
+        if not size: return f"Baixando: {human(self.total)}, a {human(speed)} por segundo", 0
+        return f"Baixando: {human(self.total)} de {human(size)}\n{rough_time((size - self.total) / max(speed, 1))}", 0.95 * self.total / size
+
+STORE_SERVICES_PS = r"""
+$null=[Windows.Management.Deployment.PackageManager,Windows.Management.Deployment,ContentType=WindowsRuntime]
+$pm=New-Object Windows.Management.Deployment.PackageManager
+$svc=@(Get-CimInstance Win32_Service -Filter "State='Running'" | Where-Object { $_.PathName -match '\\WindowsApps\\' })
+@(if($svc){ foreach($p in $pm.FindPackagesForUser('')){ foreach($s in $svc){ if($s.PathName -like ('*\WindowsApps\'+$p.Id.FullName+'\*')){
+  [pscustomobject]@{ name=[string]$p.DisplayName; full=[string]$p.Id.FullName; service=[string]$s.Name } } } } }) | ConvertTo-Json -Compress
+"""
+
+def store_app_services(item):
+    """Serviços de fundo de um app da Store que estão ligados. Eles seguram a versão antiga mesmo com o programa fechado (o ChatGPT tem um)."""
+    from .updates import match_appx_entry
+    from .maintenance import _ps_json_list   # módulos carregados depois deste
+    ok, rows = _ps_json_list(STORE_SERVICES_PS, timeout=60)
+    e = match_appx_entry(item, rows) if ok else None
+    return [r["service"] for r in rows if r.get("full") == e.get("full") and re.fullmatch(r"[\w.\- ]{1,256}", str(r.get("service") or ""))] if e else []
+
+def confirm_updates(done, listed):
+    """Compara o que o winget disse que atualizou com a lista lida depois. Devolve (confirmados, esperando, ainda pendentes).
+    Esperando: continua listado com a mesma versão de antes. App da Store aberto recusa a troca (0x80073D02), o winget diz "ok" assim mesmo,
+    e só fechar não basta: é preciso mandar atualizar de novo com ele fechado."""
+    now = {it["id"]: it for it in listed}
+    waiting = [d for d in done if d["id"] in now and now[d["id"]]["current"] == d["current"]]
+    late = {d["id"] for d in waiting}; hidden = {d["id"] for d in done if d["id"] in late or (d["id"] in now and now[d["id"]]["available"] == d["available"])}
+    return [d for d in done if d not in waiting], waiting, [it for it in listed if it["id"] not in hidden]
+
 # Frases do SFC em inglês e português (o texto segue o idioma do Windows; o código de saída do SFC não é confiável).
 SFC_PATTERNS = (
     ("pending_reboot", ("system repair pending", "reparo do sistema pendente", "reparação do sistema pendente")),

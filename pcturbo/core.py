@@ -37,7 +37,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.6.2"
+VERSION = "6.6.3"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -289,7 +289,10 @@ def decode_output(raw, encoding=None):
     if not raw: return ""
     if raw[:2] in (b"\xff\xfe", b"\xfe\xff"): enc = "utf-16"
     elif len(raw) >= 4 and raw[1::2].count(0) > 0.8 * len(raw[1::2]): enc, raw = "utf-16-le", raw[:len(raw) // 2 * 2]
-    else: enc = encoding or locale.getpreferredencoding(False)
+    elif encoding: enc = encoding
+    else:   # powercfg, sc e outros escrevem na página de código do Prompt (850 no Windows em português), não na do Windows
+        try: raw.decode("utf-8"); enc = "utf-8"
+        except UnicodeDecodeError: enc = f"cp{ctypes.windll.kernel32.GetOEMCP()}" if IS_WIN else "cp850"
     try: text = raw.decode(enc, errors="replace")
     except LookupError: text = raw.decode("utf-8", errors="replace")
     return text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
@@ -491,6 +494,16 @@ def lock_secure_dir(path=None):
 
 _SIGN_SKIP = ("mac", "restored_at", "task")   # campos que mudam depois de gravada a entrada
 
+def _svc_was_running(name):
+    from .system import svc_running   # import tardio: system importa core
+    return svc_running(name)=="Running"
+
+def _refresh_user_settings(entries):
+    """Mouse, animações e teclas de acessibilidade desfeitos: avisa o Windows, para valer sem sair da conta."""
+    if any(str(e.get('key','')).upper().startswith('HKCU\\CONTROL PANEL') for e in entries):
+        from .system import refresh_user_settings
+        refresh_user_settings()
+
 class Journal:
     """Histórico transacional e reversível do PC Turbo."""
     def __init__(self):
@@ -617,7 +630,7 @@ class Journal:
 
     def record_service(self,service,old_start):
         key=service.lower()
-        if not self._has('service',key): self._append({'kind':'service','key':key,'service':service,'old':old_start,'at':datetime.now().isoformat(timespec='seconds')})
+        if not self._has('service',key): self._append({'kind':'service','key':key,'service':service,'old':old_start,'running':_svc_was_running(service),'at':datetime.now().isoformat(timespec='seconds')})
 
     def record_schtask(self,path):
         """Tarefa agendada que estava ligada e vai ser desligada."""
@@ -665,8 +678,9 @@ class Journal:
             log(f"{'restaurado  ' if ok else 'falhou      '}{e.get('path')}\\{e.get('name')}")
             return ok
         if kind=='service':
-            from .system import svc_set_start   # import tardio: system importa core
+            from .system import svc_set_start, svc_start   # import tardio: system importa core
             ok=svc_set_start(e['service'],int(e['old']))
+            if ok and int(e['old'])!=4 and e.get('running',int(e['old'])==2) and not svc_start(e['service']): log(f"atenção     serviço {e['service']}: volta a rodar quando o PC reiniciar")
             log(f"{'restaurado  ' if ok else 'falhou      '}serviço {e.get('service')}"); return ok
         if kind=='schtask':
             from .system import sched_task_file, sched_set_enabled
@@ -723,6 +737,7 @@ class Journal:
                 else: failed+=1
             except Exception as ex:
                 failed+=1; log(f"falhou      {e.get('key')}: {ex}")
+        _refresh_user_settings(entries)
         action['undo_failures']=notes if failed else []
         action['status']='restored' if failed==0 else 'partially_restored'; action['restored_at']=datetime.now().isoformat(timespec='seconds'); self.save()
         if failed: return False,f'{restored} alterações restauradas; {failed} falharam.'
@@ -751,11 +766,14 @@ class Journal:
             for x in self.entries:
                 if x.get('kind')==e.get('kind') and x.get('key')==e.get('key') and not x.get('restored_at'): x['restored_at']=now
             restored+=1
-        self.save()
+        for a in self.actions:   # execução que ficou sem nada para desfazer sai da conta da tela Restauração
+            if a.get('status') not in ('restored','running') and int(a.get('entries') or 0) and not self.action_entries(a.get('id')): a['status']='restored'
+        self.save(); _refresh_user_settings(entries)
         return restored,failed
 
     def undo_all(self,log):
-        actions=[a for a in self.actions if a.get('status') not in ('restored',)]
+        # sem alteração anotada (limpeza, hibernação, reparo da rede) não há o que desfazer: não vira "Desfeita"
+        actions=[a for a in self.actions if a.get('status') not in ('restored',) and self.action_entries(a.get('id'))]
         if not actions: return True,'Não há alterações reversíveis pendentes.'
         restored=failed=0
         for action in reversed(actions):

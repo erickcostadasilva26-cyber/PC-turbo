@@ -193,7 +193,7 @@ class App(MaintenancePages):
 
     def _safe_pending(self):
         """(ajustes seguros que faltam, total). Só conta o que deu para verificar neste PC."""
-        safe = [t for t in self.tasks if t.level == "Seguro" and t.check is not None and t.state is not None]
+        safe = [t for t in self.tasks if t.level == "Seguro" and t.check is not None and t.state is not None and (self.has_cs2 or t.id not in CS2_ONLY_TASKS)]
         return [t for t in safe if not t.state], len(safe)
 
     def _render_score_tile(self):
@@ -630,6 +630,8 @@ class App(MaintenancePages):
 
     def _work_popup_open(self, title, hint=""):
         self._work_popup_close()
+        old = getattr(self, "_result_card", None)   # o resultado da vez anterior ficaria aparecendo atrás
+        if old is not None and old.winfo_exists(): old.destroy()
         bg = C["surface"]
         card = tk.Frame(self.page.master, bg=bg, highlightthickness=1, highlightbackground=C["ember"])
         top = tk.Frame(card, bg=bg); top.pack(fill="x", padx=22, pady=(18, 4))
@@ -647,7 +649,7 @@ class App(MaintenancePages):
         tk.Label(txt, text=title, bg=bg, fg=C["text"], font=(self.font, 12, "bold")).pack(anchor="w")
         step = tk.Label(txt, text="Começando…", bg=bg, fg=C["dim"], font=(self.font, 9), wraplength=320, justify="left")
         step.pack(anchor="w", pady=(2, 0))
-        detail = tk.Label(txt, text="", bg=bg, fg=C["ok"], font=(self.font, 9, "bold")); detail.pack(anchor="w", pady=(2, 0))
+        detail = tk.Label(txt, text="", bg=bg, fg=C["ok"], font=(self.font, 9, "bold"), justify="left"); detail.pack(anchor="w", pady=(2, 0))
         bar = tk.Canvas(card, width=380, height=6, bg=C["border"], highlightthickness=0); bar.pack(padx=22, pady=(10, 8))
         fill = bar.create_rectangle(0, 0, 0, 6, fill=C["ember"], width=0)
         clock = tk.Label(card, text="", bg=bg, fg=C["dim"], font=(self.font, 9)); clock.pack(anchor="w", padx=22)
@@ -1155,7 +1157,17 @@ class App(MaintenancePages):
                 self.ui(lambda: self._rerender('diagnostico'))
         threading.Thread(target=work,daemon=True).start()
 
+    def _refresh_space(self):
+        self._home_free = free_disk_gb(); self.metrics = dict(getattr(self, "metrics", {}) or {}, free_gb=self._home_free)
+
     def _refresh_state(self):
+        """Lê de novo o que o Início e o Painel mostram. Chamar depois de qualquer mudança (fora da thread da tela)."""
+        self._refresh_space()
+        if not SIM:
+            try: self._home_startups = sum(1 for x in self._startup_items() if not x.get("disabled"))
+            except Exception: self._home_startups = None
+            self.startup_count = self._home_startups or 0
+        self.print_result = None   # a fila de impressão pode ter sido ligada ou desligada: o Diagnóstico lê de novo
         applied = total = 0
         for t in self.tasks:
             state = None
@@ -1199,8 +1211,7 @@ class App(MaintenancePages):
                 restored = failed = 0
                 for t, entries in items:
                     ok, bad = JOURNAL.undo_entries(entries, self.console); restored += ok; failed += bad
-                    try: t.state = t.check() if t.check else None
-                    except Exception: t.state = None
+                self._refresh_state()
                 name = tasks[0].title if len(tasks) == 1 else f"{len(tasks)} ajustes"
                 if failed: self.toast(f"{name}: {restored} configurações revertidas, {failed} falharam. Veja o Registro.", "warn", icon=task_icon(tasks[0]))
                 else: self.toast(f"{name} revertido{'' if len(tasks) == 1 else 's'}.", "ok", icon=task_icon(tasks[0]))
@@ -1619,7 +1630,7 @@ class App(MaintenancePages):
             except Exception as ex:
                 JOURNAL.end_action(action_id, "failed", str(ex)); self.console(f"falha no perfil guiado: {ex}"); self.ui(self.toast, "Não foi possível preparar o jogo.", "warn")
             finally:
-                self.busy = False; self.ui(self.set_status, "Pronto.", 0)
+                self.busy = False; self.ui(self.set_status, "Pronto.", 0); self.ui(self._render_custom_games)
         threading.Thread(target=work, daemon=True).start()
 
     def page_painel(self):
@@ -1671,12 +1682,6 @@ class App(MaintenancePages):
         def work():
             try:
                 self._refresh_state()
-                if not SIM:
-                    try: self._home_startups = sum(1 for x in self._startup_items() if not x.get("disabled"))
-                    except Exception: self._home_startups = None
-                    self.startup_count = self._home_startups or 0
-                self._home_free = free_disk_gb()
-                self.metrics = dict(getattr(self, "metrics", {}) or {}, free_gb=self._home_free)
                 self._home_checked = True
             finally:
                 self._home_checking = False
@@ -2037,66 +2042,114 @@ class App(MaintenancePages):
             b.set_enabled(n > 0 and not getattr(self, "_programs_updating", False))
         except tk.TclError: pass
 
-    def update_programs(self, items):
+    def update_programs(self, items, ask=True):
         if not items or getattr(self, "_programs_updating", False): return
         if self.busy:
             self.toast("Aguarde a tarefa atual terminar.", "info"); return
         if not is_admin() and not SIM: self.elevate(); return
         names = "\n".join(f"• {it['name']}" for it in items[:10]) + (f"\n… e mais {len(items) - 10}" if len(items) > 10 else "")
-        if not messagebox.askyesno(APP, f"Atualizar {len(items)} {'programa' if len(items) == 1 else 'programas'}?\n\n{names}\n\n"
+        if ask and not messagebox.askyesno(APP, f"Atualizar {len(items)} {'programa' if len(items) == 1 else 'programas'}?\n\n{names}\n\n"
                                    "Os programas podem fechar durante a atualização. Salve o que estiver aberto neles antes.", parent=self.root): return
         self.busy = True; self._programs_updating = True
         self.work_popup("Atualizando programas", "Cada programa é baixado e instalado escondido pelo winget; os grandes podem levar vários minutos.")
         if not self.console_visible: self.toggle_console()
         if self.current_page == "programas": self._rerender("programas")
         def work():
+            current = {}; stop = threading.Event()
+            def tick():   # a cada segundo: quanto baixou e quanto falta
+                while not stop.wait(1):
+                    m = current.get("meter")
+                    if not m: continue
+                    text, part = m.step(time.monotonic(), network_bytes(), current.get("size"))
+                    if text and not stop.is_set() and m is current.get("meter"): self.work_detail(text); self.set_status(current["step"], 100 * (current["i"] - 1 + part) / current["n"])
+            ticker = threading.Thread(target=tick, daemon=True); ticker.start()
             try:
-                current = {}
                 def progress(i, n, it):
-                    current["id"] = it.get("id"); self.work_detail("Vendo o tamanho do download…")
+                    current.update(id=it.get("id"), i=i, n=n, step=f"Atualizando {i} de {n}: {it['name']}", size=None, meter=DownloadMeter()); self.work_detail("Vendo o tamanho do download…")
                     self.set_status(f"Atualizando {i} de {n}: {it['name']}", int(100 * (i - 1) / n))
                 def on_size(it, size):
                     if current.get("id") != it.get("id"): return   # chegou atrasado: já está em outro programa
+                    current["size"] = size
                     self.work_detail(f"Tamanho do download: {human(size)}" if size else "Tamanho do download: o site não informou")
                     if size: self.console(f"tamanho      {it['name']}: {human(size)}")
-                done, failed = run_winget_updates(items, self.console, progress, on_size=on_size)
-                reboot = any(d.get("reboot") for d in done)
-                if failed and done: msg, kind = f"{len(done)} atualizados; {len(failed)} não atualizaram.", "warn"
-                elif failed: msg, kind = f"Nenhum programa foi atualizado ({len(failed)} não atualizaram).", "err"
-                else: msg, kind = f"{len(done)} {'programa atualizado' if len(done) == 1 else 'programas atualizados'}.", "ok"
-                self.console(msg)
-                self.ui(self._updates_result_card, done, failed, reboot)   # cartão com ícone e versão de cada um
+                stopped = []
+                for it in items if not ask else ():   # "Já fechei, terminar": o serviço de fundo do próprio app também segura a versão antiga
+                    for name in store_app_services(it):
+                        self.console(f"parando     {name}, serviço de {it['name']}: {'ok' if svc_stop_wait(name) else 'não parou'}"); stopped.append(name)
+                try: done, failed = run_winget_updates(items, self.console, progress, on_size=on_size)
+                finally:
+                    for name in stopped: svc_start(name)   # volta a ligar (na versão nova, ou na antiga se não deu certo)
+                stop.set(); ticker.join(3)
+                reboot = any(d.get("reboot") for d in done); waiting = []
+                if done:   # o winget dizer "ok" não basta: confere na lista dele se a versão mudou mesmo
+                    self.work_detail("Conferindo se a versão mudou…")
+                    for pause in (0, 5):   # o Windows leva um instante para registrar a versão nova
+                        time.sleep(pause); result = read_winget_upgrades()
+                        if not result.get("ok"): self.console("atenção      não deu para conferir as versões agora"); break
+                        _, waiting, _ = confirm_updates(done, result["items"])
+                        if not waiting: break
+                    late = {d["id"] for d in waiting}; done, all_done = [d for d in done if d["id"] not in late], done
+                    self.ui(self._programs_changed, all_done, result)
+                    for d in done:
+                        if result.get("ok"): self.console(f"conferido    {d['name']}: a lista não mostra mais a versão antiga")
+                    for d in waiting: self.console(f"atenção      {d['name']}: o winget terminou, mas o Windows ainda mostra a {d['current']}. {self._waiting_text(d)}")
+                msg = f"{_count(len(done), 'programa atualizado', 'programas atualizados')}" if done else "Nenhum programa mudou de versão ainda"
+                if waiting: msg += f"; {_count(len(waiting), 'espera', 'esperam')} ser fechado{'' if len(waiting) == 1 else 's'}"
+                if failed: msg += f"; {_count(len(failed), 'não atualizou', 'não atualizaram')}"
+                self.console(msg + ".")
+                self.ui(self._updates_result_card, done, failed, reboot, waiting, not done or result.get("ok"))   # cartão com ícone e versão de cada um
             except Exception as ex:
                 self.console(f"erro ao atualizar programas: {ex}"); self.toast("A atualização parou no meio. Veja o Registro.", "err")
             finally:
-                self.busy = False; self.set_status("Pronto.", 0)
+                stop.set(); self.busy = False; self.set_status("Pronto.", 0)
                 def after():
-                    self._programs_updating = False; self._program_sel = set(); self.check_programs()
+                    self._programs_updating = False; self._program_sel = set(); self._rerender("programas")
                 self.ui(after)
         threading.Thread(target=work, daemon=True).start()
 
-    def _updates_result_card(self, done, failed, reboot=False):
+    def _waiting_text(self, it):
+        return "Reinicie o PC para terminar." if it.get("reboot") else "Feche o programa, inclusive no ícone perto do relógio, e clique em \"Já fechei, terminar\". Se continuar, reinicie o PC."
+
+    def _programs_changed(self, done, result):
+        """Guarda o que foi atualizado agora e mostra a lista já conferida."""
+        self._prog_done = {**getattr(self, "_prog_done", {}), **{d["id"]: d for d in done}}
+        old = getattr(self, "program_updates", None) or {}
+        if result.get("ok"): self._set_program_updates(result)
+        else: self.program_updates = {"ok": True, "error": "", "items": [it for it in old.get("items", []) if it["id"] not in self._prog_done]}; self.programs_waiting = getattr(self, "programs_waiting", [])   # sem internet para conferir
+        for x in (getattr(self, "installed_result", None) or {}).get("items", []):   # a lista de desinstalar mostra a versão
+            d = self._prog_done.get(x["id"])
+            if d and d not in self.programs_waiting: x["version"] = d["available"]
+
+    def _set_program_updates(self, result):
+        """Toda leitura do winget passa por aqui: o que já foi atualizado nesta sessão não volta para a lista de pendentes."""
+        if result.get("ok"):
+            _, self.programs_waiting, left = confirm_updates(getattr(self, "_prog_done", {}).values(), result["items"]); result = dict(result, items=left)
+        self.program_updates = result
+        both = result["items"] + getattr(self, "programs_waiting", [])
+        if both: self._load_program_icons(both)
+
+    def _updates_result_card(self, done, failed, reboot=False, waiting=(), checked=True):
         """Cartão no meio da tela, no estilo do "Atualizando", com cada programa: ícone, nome e a versão nova (ou o motivo da falha)."""
         old = getattr(self, "_result_card", None)
         if old is not None:
             try: old.destroy()
             except tk.TclError: pass
-        bg = C["surface"]; ok = bool(done) and not failed
-        card = tk.Frame(self.page.master, bg=bg, highlightthickness=1, highlightbackground=C["ok"] if ok else (C["warn"] if done else C["risk"]))
+        bg = C["surface"]; ok = bool(done) and not failed and not waiting
+        card = tk.Frame(self.page.master, bg=bg, highlightthickness=1, highlightbackground=C["ok"] if ok else (C["warn"] if done or waiting else C["risk"]))
         self._result_card = card
         head = tk.Frame(card, bg=bg); head.pack(fill="x", padx=22, pady=(18, 6))
         mark = tk.Canvas(head, width=34, height=34, bg=bg, highlightthickness=0); mark.pack(side="left", padx=(0, 14))
-        mark.create_oval(3, 3, 31, 31, fill=C["ok"] if done else C["risk"], outline="")
+        mark.create_oval(3, 3, 31, 31, fill=C["ok"] if done else C["warn"] if waiting else C["risk"], outline="")
         if done: mark.create_line(10, 17, 15, 22, 24, 12, fill="#FFFFFF", width=3, capstyle="round", joinstyle="round")
         else: mark.create_text(17, 17, text="!", fill="#FFFFFF", font=(self.font, 14, "bold"))
         n = len(done)
-        title = (f"{n} {'programa atualizado' if n == 1 else 'programas atualizados'}" if done else "Nenhum programa foi atualizado")
+        title = (f"{n} {'programa atualizado' if n == 1 else 'programas atualizados'}" if done else "Falta fechar o programa" if waiting else "Nenhum programa foi atualizado")
         tt = tk.Frame(head, bg=bg); tt.pack(side="left", fill="x")
         tk.Label(tt, text=title, bg=bg, fg=C["text"], font=(self.font, 12, "bold")).pack(anchor="w")
-        sub = (f"{len(failed)} não {'atualizou' if len(failed) == 1 else 'atualizaram'}; o motivo está embaixo do nome." if failed else "Tudo certo.")
+        sub = (f"{len(failed)} não {'atualizou' if len(failed) == 1 else 'atualizaram'}; o motivo está embaixo do nome." if failed else "O Windows ainda mostra a versão antiga." if waiting else "Tudo certo." if checked else "O winget terminou, mas não deu para conferir a versão agora.")
         if reboot: sub += " Reinicie o PC para terminar."
         tk.Label(tt, text=sub, bg=bg, fg=C["dim"], font=(self.font, 9)).pack(anchor="w")
-        rows = [(it, True, it.get("available") or "") for it in done] + [(it, False, why) for it, why in failed]
+        rows = [(it, True, it.get("available") or "") for it in done] + [(it, False, self._waiting_text(it)) for it in waiting] + [(it, False, why) for it, why in failed]
         lst = tk.Frame(card, bg=bg); lst.pack(fill="x", padx=22, pady=(6, 4))
         for it, good, info in rows[:8]:
             row = tk.Frame(lst, bg=C["raised"]); row.pack(fill="x", pady=2)
@@ -2120,8 +2173,7 @@ class App(MaintenancePages):
             except Exception as ex:
                 self.console(f"erro ao consultar o winget: {ex}"); result = {"ok": False, "items": [], "error": "Não foi possível consultar as atualizações. Veja o Registro."}
             def done():
-                self.program_updates = result; self._programs_reading = False
-                if result.get("ok") and result["items"]: self._load_program_icons(result["items"])
+                self._programs_reading = False; self._set_program_updates(result)
                 if self.current_page == "programas": self._rerender("programas")
             self.ui(done)
         threading.Thread(target=work, daemon=True).start()
@@ -2198,8 +2250,9 @@ class App(MaintenancePages):
                              icon_cmd=self.add_custom_game, icon_tip="Adicionar jogo")
             return
         grid = CardGrid(self.games_grid_host, self._cols_current, bg=C["surface"])
+        undone = {a.get("id") for a in JOURNAL.get_actions() if a.get("status") == "restored"}   # desfeitos pela tela Restauração
         for g in games:
-            def build(cell, g=g):
+            def build(cell, g=g, off=g.get("action_id") in undone):
                 # Cartão arredondado por jogo: com vários jogos, cada um fica separado do outro.
                 card = Card(cell, bg=C["raised"], hover_border=C["ok"], pad=14, outer_bg=C["surface"]); card.pack(fill="both", expand=True)
                 inner = card.content
@@ -2209,7 +2262,8 @@ class App(MaintenancePages):
                 tk.Label(names, text=g["name"], bg=C["raised"], fg=C["text"], font=(self.font, 11, "bold"), anchor="w").pack(fill="x")
                 tk.Label(names, text=g["exe"], bg=C["raised"], fg=C["faint"], font=("Consolas", 8), anchor="w").pack(fill="x")
                 foot = tk.Frame(inner, bg=C["raised"]); foot.pack(fill="x", pady=(12, 0))
-                pill_tag(foot, "Prioridade alta", C["ok"], bg=C["raised"], fill="#123528", font=(self.font, 9, "bold")).pack(side="left")
+                if off: self.btn(foot, "Aplicar de novo", "go", lambda: self._apply_game_goal(g)).pack(side="left")
+                else: pill_tag(foot, "Prioridade alta", C["ok"], bg=C["raised"], fill="#123528", font=(self.font, 9, "bold")).pack(side="left")
                 cell = foot   # o botão Remover vai no rodapé do cartão, à direita
                 def remove():
                     if not messagebox.askyesno(APP,f"Remover {g['name']} da lista e restaurar as alterações feitas pelo PC Turbo?",parent=self.root): return
@@ -2218,7 +2272,7 @@ class App(MaintenancePages):
                     gs=[x for x in current if os.path.normcase(os.path.abspath(x.get("path","")))!=target_path]
                     if not save_games(gs):
                         messagebox.showerror(APP,"Não foi possível atualizar a lista de jogos. A lista original foi preservada.",parent=self.root); return
-                    if action_id and not SIM:
+                    if action_id and not SIM and not off:
                         if not is_admin():
                             save_games(current); self.elevate(); return
                         ok,msg=JOURNAL.undo_action(action_id,self.console)
@@ -2280,16 +2334,16 @@ class App(MaintenancePages):
                     # recém-criado nesta ação representa o estado atual (4).
                     old_start=next((e.get('old') for e in reversed(JOURNAL.entries)
                                     if e.get('kind')=='service' and e.get('key')==name.lower()
-                                    and e.get('action_id')!=action_id and not e.get('restored_at')), 2)
+                                    and e.get('action_id')!=action_id and e.get('old')!=4 and not e.get('restored_at')), 2)
                     if not svc_set_start(name,old_start): raise RuntimeError('não foi possível restaurar o tipo de inicialização')
-                    code,_=run(["sc","start",name],timeout=25)
-                    if code!=0: self.console(f"atenção     {name}: sc start retornou {code}")
+                    started=svc_start(name)
                     if svc_start_type(name)!=old_start: raise RuntimeError('validação da reativação falhou')
-                    self.console(f"reativado   {name}"); msg=f"{label} foi reativado como {SERVICE_START.get(old_start,'configuração anterior')}."
+                    self.console(f"reativado   {name}"+("" if started else " (ainda parado)")); msg=f"{label} foi reativado como {SERVICE_START.get(old_start,'configuração anterior')}."
+                    if not started and old_start==2: msg+=" Ele começa a rodar quando o PC reiniciar."
                 JOURNAL.end_action(action_id,"completed",msg)
             except Exception as ex:
                 ok=False; msg=f"Falha: {ex}"; JOURNAL.end_action(action_id,"failed",msg); self.console(f"falhou      {name}: {ex}")
-            self.busy=False; self.ui(lambda:self._rerender("servicos"))
+            self._refresh_state(); self.busy=False; self.ui(lambda:self._rerender("servicos"))
             self.toast(msg,"ok" if ok else "warn",icon="servicos",action=(("Desfazer",lambda a=action_id:self.undo_action(a)) if ok and cur!=4 else None))
         threading.Thread(target=work,daemon=True).start()
 
@@ -2481,6 +2535,7 @@ class App(MaintenancePages):
                     run(["sc","stop",n],timeout=25); changed+=1
                 JOURNAL.end_action(action_id,"completed" if not failures else "partial",f"{changed} alterados; {failures} falhas")
                 if changed: self._save_services_opt(before)
+                self._refresh_state()
                 def finish_services():
                     w = getattr(self, "service_review_window", None)
                     if w:
@@ -2538,7 +2593,7 @@ class App(MaintenancePages):
             if it["disabled"]: controls = [self._done_label("✓ Desligado"), see, self._act("Ligar", "ghost", lambda: self._toggle_startup(it))]
             elif advice == "off": controls = [see, self._act("Desligar", "go", lambda: self._toggle_startup(it))]
             else: controls = [see]
-            return name, ntpath.basename(exe) if exe else str(it.get("value", ""))[:60], controls, lambda r: self._icon_canvas(r, startup_icon_file(it.get("value", "")), name, 32)
+            return name, ntpath.basename(exe) if exe else str(it.get("value", ""))[:60], controls, lambda r: self._exe_icon(r, exe, name, 32, page="inicializacao")
         rows = {k: [row(it, k) for it in v] for k, v in kinds.items()}
         self._lanes([(1, [("g", "Pode desligar", "Só atrasa a abertura do Windows.", rows["off"])]),
                      (1, [("y", "Você conhece?", "Veja o que é antes de decidir.", rows["ask"]), ("y", "Deixe ligado", "Parece proteger o PC ou fazer uma peça funcionar.", rows["keep"])])])
@@ -2658,6 +2713,7 @@ class App(MaintenancePages):
         elif state == "error": self._band("b", "Não deu para concluir a pesquisa", "Confira a internet e tente de novo. O motivo está no Registro.", again)
         elif n: self._band("g", f"{_count(n, 'driver tem', 'drivers têm')} versão nova", "Vem do Windows Update, da Microsoft ou do fabricante da peça.",
                            ("Atualizar" if n == 1 else f"Atualizar os {n}", "go", lambda: self.install_driver(easy[0]) if n == 1 else self.update_all_drivers(easy)))
+        elif not pend and getattr(self, "_drivers_done", None): self._band("y", "Falta reiniciar o PC", "O driver novo já foi instalado e entra em uso no próximo reinício.", again)
         elif not pend: self._band("g", "Seus drivers estão em dia", "Nenhuma peça tem versão mais nova no Windows Update.", again)
         else: self._band("y", "Há uma atualização que pede cuidado", "Leia antes de instalar.", again)
         def row(d, careful):
@@ -2671,6 +2727,7 @@ class App(MaintenancePages):
         if hidden:
             l = tk.Label(self.page.body, text=f"{_count(hidden, 'pacote do Windows Update ficou', 'pacotes do Windows Update ficaram')} de fora: são mais antigos que o driver já instalado, ou uma versão repetida do mesmo aparelho.",
                          bg=C["bg"], fg=C["faint"], font=(self.font, 9), justify="left"); l.pack(anchor="w", padx=34, pady=(6, 0)); self.fluid_wrap(l, self.page.body, margin=76)
+        if pend and getattr(self, "_drivers_done", None): tk.Label(self.page.body, text=f"{_count(len(self._drivers_done), 'driver já instalado espera', 'drivers já instalados esperam')} você reiniciar o PC.", bg=C["bg"], fg=C["warn"], font=(self.font, 10, "bold")).pack(anchor="w", padx=34, pady=(8, 0))
         if pend and not busy: self.btn(self.page.body, *again).pack(anchor="w", padx=34, pady=(10, 0))
         tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
         if state is None and not busy: self.root.after(360, self.scan_drivers)   # só lê
@@ -2679,12 +2736,20 @@ class App(MaintenancePages):
         def work():
             code,out=ps(DRIVER_SCAN_PS,timeout=300)
             if code!=0 and not out: raise RuntimeError("o Windows não retornou dados de drivers")
+            if "@@ERR@@" in (out or ""): raise RuntimeError("o Windows Update não respondeu: "+out.split("@@ERR@@",1)[1].strip()[:200])
             if "@@DEV@@" not in (out or ""): raise RuntimeError("resposta de diagnóstico de drivers inválida")
             return build_driver_list(*parse_driver_scan(out or ""))
         def done(r,_e):
             self.drivers_state="ok" if r else "error"
-            if r: self.drivers,self.drivers_hidden=r
+            if r:
+                waiting=getattr(self,"_drivers_done",())   # instalados que esperam o reinício: o Windows Update ainda lista
+                self.drivers,self.drivers_hidden=[d for d in r[0] if d.get("title") not in waiting],r[1]
         self._run_bg("drvscan","drivers",work,done)
+
+    def _driver_changed(self, title, reboot):
+        """Driver instalado: tira da lista e marca para reler o que mostrava a peça antiga (Diagnóstico e Placa de vídeo)."""
+        if reboot: self._drivers_done=getattr(self,"_drivers_done",set())|{title}
+        self.drivers=[d for d in self.drivers if d.get("title")!=title]; self.devices_result=self.gpu_result=None
 
     def show_driver_details(self, d):
         icon, ibg, ifg = driver_kind(d)
@@ -2717,13 +2782,12 @@ class App(MaintenancePages):
             try:
                 st, reboot, msg = install_driver_update(d["title"], self.console)
                 self.set_status("Pronto.", 0)
-                if st == "ok": self.toast(f"Driver {d['name']} atualizado." + (" Reinicie o PC para terminar." if reboot else ""), "ok")
+                if st == "ok": self._driver_changed(d["title"], reboot); self.toast(f"Driver {d['name']} atualizado." + (" Reinicie o PC para terminar." if reboot else ""), "ok")
                 else: self.ui(lambda: messagebox.showwarning(APP, f"Não foi possível instalar o driver agora.\n\n{msg}", parent=self.root))
-                self.ui(self.scan_drivers)
             except Exception as ex:
                 self.console(f"falha ao instalar driver: {ex}"); self.toast("Falha durante a instalação do driver.", "warn")
             finally:
-                self.busy = False; self.set_status("Pronto.", 0)
+                self.busy = False; self.set_status("Pronto.", 0); self.ui(self._reread, "drvscan", self.scan_drivers)
         threading.Thread(target=work, daemon=True).start()
 
     def update_all_drivers(self, pend):
@@ -2740,15 +2804,14 @@ class App(MaintenancePages):
                 for idx,d in enumerate(pend,1):
                     self.set_status(f"Instalando {idx}/{len(pend)}: {d['name']}…",20+70*(idx-1)/max(1,len(pend)))
                     st, reboot, msg = install_driver_update(d.get("title") or "", self.console)
-                    if st == "ok": okc += 1; need_reboot = need_reboot or reboot
+                    if st == "ok": self._driver_changed(d["title"], reboot); okc += 1; need_reboot = need_reboot or reboot
                     else: failc += 1
                 self.set_status("Pronto.",0)
                 self.toast(f"{okc} de {len(pend)} drivers instalados."+(f" {failc} falharam (veja o Registro)." if failc else "")+(" Reinicie o PC para terminar." if need_reboot else ""),"ok" if failc==0 and okc else "warn")
-                self.ui(self.scan_drivers)
             except Exception as ex:
                 self.console(f"falha na atualização em lote: {ex}"); self.toast("A atualização de drivers foi interrompida por um erro.","warn")
             finally:
-                self.busy=False; self.set_status("Pronto.",0)
+                self.busy=False; self.set_status("Pronto.",0); self.ui(self._reread, "drvscan", self.scan_drivers)
         threading.Thread(target=work,daemon=True).start()
 
     def page_restauracao(self):
@@ -2781,7 +2844,7 @@ class App(MaintenancePages):
             try:
                 ok,msg=JOURNAL.undo_action(action_id,self.console); self._refresh_state(); self.toast(msg,'ok' if ok else 'warn'); self.ui(lambda:self.show('restauracao'))
             except Exception as ex:
-                self.console(f'falha ao restaurar execução: {ex}'); self.toast('Falha ao restaurar a execução.','warn')
+                self.console(f'falha ao restaurar execução: {ex}'); self.toast('Falha ao restaurar a execução.','warn'); self._refresh_state(); self.ui(lambda:self._rerender('restauracao'))
             finally:
                 self.busy=False
         threading.Thread(target=work,daemon=True).start()
@@ -2940,6 +3003,7 @@ class App(MaintenancePages):
             self.ui(lambda:self.show_operation_result(title,results,before,after,action_id))
         except Exception as ex:
             self.console(f'erro inesperado na operação: {ex}'); JOURNAL.end_action(action_id,'failed',str(ex)); self.toast('A operação terminou com um erro inesperado. Consulte o Registro.','warn')
+            self._refresh_state(); self.ui(lambda: self._rerender(self.current_page))   # parte pode ter sido aplicada
         finally:
             self.set_status('Pronto.',0); self.busy=False
             if label==ONE_CLICK_LABEL: self.ui(self._one_click_finish)
@@ -3054,7 +3118,7 @@ class App(MaintenancePages):
             try:
                 ok,msg=JOURNAL.undo_all(self.console); self._refresh_state(); self.toast(msg,'ok' if ok else 'warn'); self.ui(lambda:self.show('restauracao'))
             except Exception as ex:
-                self.console(f'falha ao restaurar histórico: {ex}'); self.toast('Falha ao restaurar o histórico.','warn')
+                self.console(f'falha ao restaurar histórico: {ex}'); self.toast('Falha ao restaurar o histórico.','warn'); self._refresh_state(); self.ui(lambda:self._rerender('restauracao'))
             finally:
                 self.busy=False
         threading.Thread(target=work,daemon=True).start()

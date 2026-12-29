@@ -93,6 +93,7 @@ def read_problem_devices():
 # --------------------------------------------------------------------------
 # Microsoft Defender
 # --------------------------------------------------------------------------
+# [long]: quem nunca fez verificação recebe 4294967295 do Windows, que não cabe em [int] e derrubava a leitura inteira.
 DEFENDER_PS = r"""
 $st = $null; try { $st = Get-MpComputerStatus -ErrorAction Stop } catch {}
 $av = @(); try { $av = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | ForEach-Object { [string]$_.displayName }) } catch {}
@@ -101,8 +102,8 @@ $av = @(); try { $av = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassN
   enabled = $(if($st){[bool]$st.AntivirusEnabled}else{$null})
   realtime = $(if($st){[bool]$st.RealTimeProtectionEnabled}else{$null})
   mode = $(if($st){[string]$st.AMRunningMode}else{""})
-  sig_age = $(if($st){[int]$st.AntivirusSignatureAge}else{$null})
-  quick_age = $(if($st){[int]$st.QuickScanAge}else{$null})
+  sig_age = $(if($st){[long]$st.AntivirusSignatureAge}else{$null})
+  quick_age = $(if($st){[long]$st.QuickScanAge}else{$null})
   tamper = $(if($st){[bool]$st.IsTamperProtected}else{$null})
   products = $av
 } | ConvertTo-Json -Compress
@@ -118,6 +119,7 @@ def defender_verdict(d):
     if not d.get("enabled") or not d.get("realtime"):
         return "err", "A proteção em tempo real está desligada", "Ligue em Segurança do Windows > Proteção contra vírus e ameaças."
     age = d.get("sig_age")
+    if isinstance(age, int) and age > 3650: return "warn", "Proteção ligada, mas desatualizada", "As definições de vírus nunca foram atualizadas neste PC. Clique em Atualizar definições."
     if isinstance(age, int) and age > 7:
         return "warn", "Proteção ligada, mas desatualizada", f"As definições de vírus têm {age} dias. Clique em Atualizar definições."
     return "ok", "Protegido", "Proteção em tempo real ligada e definições de vírus em dia."
@@ -130,10 +132,21 @@ def read_defender():
     if isinstance(d.get("products"), str): d["products"] = [d["products"]]
     return d
 
-def defender_update_signatures(log):
-    code, out = ps("Update-MpSignature -ErrorAction Stop; 'OK'", timeout=600)
-    log(f"Defender: atualizar definições: {'ok' if code == 0 else out}")
-    return code == 0
+def defender_fresh(d):
+    return isinstance(d.get("sig_age"), int) and d["sig_age"] <= 7
+
+def defender_update_signatures(log, wait=time.sleep):
+    """Atualiza e confere se a versão mudou. Devolve (resultado, leitura nova): "ok", "igual" (o Windows aceitou, mas segue antiga) ou "falhou".
+    Em PC de empresa a primeira tentativa vai ao servidor interno, que pode responder certo sem ter nada novo; a segunda vai direto à Microsoft."""
+    before = d = read_defender(); accepted = False
+    for source, where in (("", "padrão do Windows"), (" -UpdateSource MMPC", "direto da Microsoft")):
+        code, out = ps(f"Update-MpSignature{source} -ErrorAction Stop; 'OK'", timeout=600); accepted = accepted or code == 0
+        for pause in (0, 3, 6):   # o Windows leva alguns segundos para mostrar a versão nova
+            wait(pause); d = read_defender()
+            if defender_fresh(d) or code != 0: break
+        log(f"Defender: atualizar definições ({where}): {'aceito' if code == 0 else out}; idade agora: {d.get('sig_age', 'não lida')} dia(s)")
+        if defender_fresh(d) and (code == 0 or not defender_fresh(before)): return "ok", d
+    return ("igual" if accepted else "falhou"), d
 
 def defender_quick_scan(log):
     """Verificação rápida e quantas ameaças o Defender achou nela. Pode levar de 5 a 30 minutos."""
@@ -187,7 +200,7 @@ try {
     Cls = [string]$_.DriverClass; Manuf = [string]$_.DriverManufacturer;
     VerDate = $(if ($_.DriverVerDate) { ([datetime]$_.DriverVerDate).ToString('yyyy-MM-dd') } else { '' });
     Ms = [long]($_.LastDeploymentChangeTime.ToUniversalTime() - [datetime]'1970-01-01').TotalMilliseconds } })
-} catch { }
+} catch { "@@ERR@@$($_.Exception.Message)"; exit }
 '@@DEV@@' + (ConvertTo-Json -InputObject $devs -Compress -Depth 3) + '@@UPD@@' + (ConvertTo-Json -InputObject $ups -Compress)
 """
 
@@ -465,7 +478,8 @@ def repair_network(log):
         code, out = run(cmd, timeout=90, encoding="utf-8")
         last = ((out or "").strip().splitlines() or [""])[-1]
         log(f"{'ok         ' if code == 0 else 'falhou     '}{label}: {last[:160]}")
-        ok_all = ok_all and code == 0
+        # "netsh int ip reset" devolve 1 quando um único item está protegido pelo Windows, com o resto feito
+        ok_all = ok_all and (code == 0 or (code == 1 and label == "TCP/IP"))
     return ok_all
 
 # --------------------------------------------------------------------------
@@ -542,10 +556,10 @@ $svc = @('bthserv','BthAvctpSvc' | Where-Object { Get-Service $_ -ErrorAction Si
 $off = Desativados $svc; if ($off) { "DISABLED=$($off -join ', ')"; exit }
 try {
   foreach ($s in 'BthAvctpSvc','bthserv') { Stop-Service $s -Force -ErrorAction SilentlyContinue }
-  foreach ($d in $a) { & pnputil.exe /restart-device $d.InstanceId | Out-Null; if ($LASTEXITCODE -eq 3010) { $reboot = $true } }
+  foreach ($d in $a) { & pnputil.exe /restart-device $d.InstanceId | Out-Null; if ($LASTEXITCODE -eq 3010) { $reboot = $true } elseif ($LASTEXITCODE -ne 0) { $bad = $true } }
 } finally { Start-Sleep -Seconds 2; foreach ($s in $svc) { Start-Service $s -ErrorAction SilentlyContinue } }
 if ((Get-Service bthserv -ErrorAction SilentlyContinue).Status -ne 'Running') { 'NOSTART=bthserv'; exit }
-if ($reboot) { 'REBOOT' } else { 'OK' }
+if ($reboot -or $bad) { 'REBOOT' } else { 'OK' }
 """
 
 # wsreset limpa só o cache da loja (contas e apps ficam) e abre a loja no fim.

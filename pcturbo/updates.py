@@ -142,8 +142,10 @@ def winget_uninstall_cmd(pid):
 def winget_run(cmd, log, label):
     code, out = run(cmd, timeout=1800, encoding="utf-8")
     last = [ln for ln in (out or "").splitlines() if ln.strip()][-1:] or [""]
-    log(f"{label}: {'ok' if code == 0 else f'código {code}'} {last[0][:160]}")
-    return code == 0
+    st, reboot, why = winget_result(code, out)
+    if st != "ok" and code >= 0 and cmd[1] == "install" and int(code) & 0xFFFFFFFF == 0x8A15002B: st, why = "ok", "já estava instalado"   # instalar o que já existe vira "atualizar", sem nada mais novo
+    log(f"{label}: {st} {why or last[0][:160]}" + (" (reinicie o PC para terminar)" if reboot else ""))
+    return st == "ok"
 
 # Programas que o PC Turbo não oferece para desinstalar: o próprio Windows e o que ele precisa.
 UNINSTALL_PROTECTED_RE = re.compile(r"(?i)(microsoft\.(windowsstore|desktopappinstaller|vclibs|ui\.xaml|net\.native|windowsterminal)"
@@ -214,6 +216,12 @@ def start_menu_dir():
     return os.path.join(os.getenv("APPDATA") or "", r"Microsoft\Windows\Start Menu\Programs")
 
 def desktop_dir():
+    """Pergunta ao Windows: com o OneDrive cuidando da Área de Trabalho, ela não fica em ~\\Desktop."""
+    if IS_WIN:
+        try:
+            buf = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0 and buf.value: return buf.value   # CSIDL_DESKTOPDIRECTORY
+        except OSError: pass
     return os.path.join(os.path.expanduser("~"), "Desktop")
 
 def install_app(desktop_shortcut, log):
@@ -227,7 +235,8 @@ def install_app(desktop_shortcut, log):
         try: shutil.copy2(src, dst)
         except OSError as ex: return False, f"Não foi possível copiar o programa: {ex}"
     _shortcut_ps(os.path.join(start_menu_dir(), "PC Turbo.lnk"), dst)
-    if desktop_shortcut: _shortcut_ps(os.path.join(desktop_dir(), "PC Turbo.lnk"), dst)
+    if desktop_shortcut:
+        lnk = os.path.join(desktop_dir(), "PC Turbo.lnk"); _shortcut_ps(lnk, dst); desktop_shortcut = os.path.isfile(lnk)
     size_kb = max(1, os.path.getsize(dst) // 1024)
     values = [("DisplayName", "sz", APP), ("DisplayVersion", "sz", VERSION), ("Publisher", "sz", APP), ("InstallLocation", "sz", INSTALL_DIR),
               ("DisplayIcon", "sz", dst), ("UninstallString", "sz", f'"{dst}" --uninstall'), ("NoModify", "dword", 1), ("NoRepair", "dword", 1),
@@ -249,7 +258,10 @@ def uninstall_app(remove_data, log):
     run(["reg", "delete", UNINSTALL_KEY, "/f"], timeout=30)
     targets = [INSTALL_DIR, OLD_INSTALL_DIR] + ([DATA_DIR, SECURE_DIR] if remove_data else [])
     # O .exe em uso não pode ser apagado por ele mesmo: um cmd espera ele fechar e apaga a pasta.
-    run_hidden_later(" & ".join(f'rmdir /s /q "{t}"' for t in targets if t and os.path.isabs(t)), 3)
+    # Tenta de novo por até 1 minuto, e fecha antes o PC Turbo que tiver ficado aberto (a pessoa já confirmou a desinstalação).
+    auto_clean_set("", False)
+    run_hidden_later(f'"{tool_path("taskkill")}" /f /im {EXE_NAME} & ' + " & ".join(
+        f'for /l %i in (1,1,20) do if exist "{t}" (rmdir /s /q "{t}" & "{tool_path("ping")}" 127.0.0.1 -n 4 >nul)' for t in targets if t and os.path.isabs(t)), 3)
     log(f"desinstalação agendada: {', '.join(targets)}")
     return True
 

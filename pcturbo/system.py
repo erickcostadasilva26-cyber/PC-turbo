@@ -160,7 +160,21 @@ SERVICE_START = {2: "Automático", 3: "Manual", 4: "Desativado", 0: "Boot", 1: "
 def svc_start_type(name):
     ok, v = reg_get(rf"HKLM\SYSTEM\CurrentControlSet\Services\{name}", "Start")
     return int(v) if ok and isinstance(v, int) else None
-def svc_set_start(name, value): return reg_set(rf"HKLM\SYSTEM\CurrentControlSet\Services\{name}", "Start", "dword", value)
+def svc_set_start(name, value):
+    """Pelo sc config: só gravar no registro não chega ao Windows antes de reiniciar (o serviço reativado não ligava). O registro fica de reserva."""
+    key = rf"HKLM\SYSTEM\CurrentControlSet\Services\{name}"
+    mode = {2: "delayed-auto" if reg_get(key, "DelayedAutostart")[1] == 1 else "auto", 3: "demand", 4: "disabled"}.get(value)
+    if mode and run(["sc", "config", name, "start=", mode], timeout=25)[0] == 0 and svc_start_type(name) == value: return True
+    return reg_set(key, "Start", "dword", value)
+
+def svc_start(name):
+    """True se o serviço está rodando depois do pedido (1056 = já estava)."""
+    return run(["sc", "start", name], timeout=25)[0] in (0, 1056)
+
+def svc_stop_wait(name, seconds=15):
+    run(["sc", "stop", name], timeout=25); end = time.time() + seconds
+    while svc_running(name) != "Stopped" and time.time() < end: time.sleep(0.5)
+    return svc_running(name) == "Stopped"
 def svc_exists(name): return svc_start_type(name) is not None
 # O `sc query` traduz o rótulo da linha de estado (ex.: "ESTADO" em pt-BR), mas os
 # nomes dos estados (RUNNING, STOPPED...) não mudam. Casamos pelos estados.
@@ -314,6 +328,32 @@ def vendor_ops(services=(), sched=(), regs=None):
         return all(done) if done else None
     return _apply, _check
 
+def refresh_user_settings():
+    """Passa ao Windows o que está no registro (mouse, animações, teclas de acessibilidade). Sem isso, só valeria depois de sair da conta e entrar."""
+    if not IS_WIN: return
+    spi = ctypes.windll.user32.SystemParametersInfoW; spi.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
+    def num(path, name, default):
+        try: return int(reg_get(path, name)[1])
+        except (TypeError, ValueError): return default
+    mouse = r"HKCU\Control Panel\Mouse"; spi(0x0004, 0, (ctypes.c_int * 3)(num(mouse, "MouseThreshold1", 6), num(mouse, "MouseThreshold2", 10), num(mouse, "MouseSpeed", 1)), 0)   # SPI_SETMOUSE
+    desk = r"HKCU\Control Panel\Desktop"; spi(0x006B, num(desk, "MenuShowDelay", 400), None, 0)   # SPI_SETMENUSHOWDELAY
+    ok, mask = reg_get(desk, "UserPreferencesMask")
+    if ok and isinstance(mask, (bytes, bytearray)) and len(mask) >= 8:
+        bits = int.from_bytes(mask[:8], "little")
+        for b in (1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 18, 31, 33): spi(0x1001 + 2 * b, 0, bits >> b & 1, 0)   # cada efeito tem um bit na máscara e um SPI_SET na mesma ordem
+    acc = r"HKCU\Control Panel\Accessibility"
+    for get, sub, default, extra in ((0x003A, "StickyKeys", 510, 0), (0x0034, "ToggleKeys", 62, 0), (0x0032, "Keyboard Response", 126, 4)):
+        st = (wintypes.DWORD * (2 + extra))(); st[0] = ctypes.sizeof(st)
+        if spi(get, st[0], st, 0): st[1] = num(f"{acc}\\{sub}", "Flags", default); spi(get + 1, st[0], st, 0)
+    for area in ("ImmersiveColorSet", "WindowMetrics", "TraySettings"):   # WM_SETTINGCHANGE para todas as janelas; não espera as travadas
+        ctypes.windll.user32.SendMessageTimeoutW(wintypes.HWND(0xFFFF), 0x001A, 0, ctypes.c_wchar_p(area), 0x0002, 200, None)
+
+def user_ops(ops, done_msg):
+    """reg_ops para ajustes que o Windows só relê quando é avisado."""
+    apply, check = reg_ops(ops, done_msg)
+    def _apply(log): r = apply(log); refresh_user_settings(); return r
+    return _apply, check
+
 def reg_ops(ops,done_msg):
     def _apply(log):
         failures=0
@@ -329,12 +369,22 @@ def reg_ops(ops,done_msg):
     return _apply,_check
 
 
+RESTORE_POINT_PS = r"""
+function U { @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue) | Sort-Object SequenceNumber | Select-Object -Last 1 }
+$a = U; Checkpoint-Computer -Description 'PC Turbo' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue; $b = U
+if ($b -and (-not $a -or $b.SequenceNumber -ne $a.SequenceNumber)) { 'CRIADO'; exit }
+if ($b) { $d = [Management.ManagementDateTimeConverter]::ToDateTime($b.CreationTime); if ($d -gt (Get-Date).AddHours(-25)) { 'RECENTE=' + $d.ToString('dd/MM HH:mm'); exit } }
+'NAO'
+"""
+
 def create_restore_point(log):
     if not is_admin(): return False,"Execute como administrador."
     # Não habilita a Proteção do Sistema silenciosamente: isso muda uma política do
     # usuário e pode consumir espaço em disco. O ponto só é criado se ela já estiver ativa.
-    code,out=ps("Checkpoint-Computer -Description 'PC Turbo' -RestorePointType MODIFY_SETTINGS",240)
-    if code==0: return True,"Ponto de restauração criado."
+    # O Windows recusa um segundo ponto em 24 horas só com um aviso (código 0): confere pelo número do último ponto.
+    code,out=ps(RESTORE_POINT_PS,240); last=(out or "").strip().splitlines()[-1:] or [""]
+    if code==0 and last[0]=="CRIADO": return True,"Ponto de restauração criado."
+    if code==0 and last[0].startswith("RECENTE="): return True,f"O Windows só cria um ponto a cada 24 horas. Continua valendo o de {last[0][8:]}."
     log(f"atenção     Checkpoint-Computer: {out}")
     return False,"O Windows não criou o ponto. Verifique a Proteção do Sistema e se já existe um ponto recente."
 
@@ -425,6 +475,18 @@ def power_check():
     named=bool(re.search(r"desempenho m.ximo|ultimate performance",str(name or ""),re.I))
     return bool(guid) and (guid.lower() in targets or named) and power_scheme_exists(guid)
 
+def network_bytes():
+    """Bytes que a placa ligada à internet já recebeu (contador de 32 bits: volta ao zero a cada 4 GB). None se não der para ler."""
+    if not IS_WIN: return None
+    try:
+        api = ctypes.windll.iphlpapi; index = ctypes.c_ulong()
+        if api.GetBestInterface(ctypes.c_ulong(0x01010101), ctypes.byref(index)): return None
+        row = bytearray(860); struct.pack_into("<I", row, 512, index.value)   # MIB_IFROW: o número da placa fica no byte 512
+        buf = (ctypes.c_char * 860).from_buffer(row)
+        if api.GetIfEntry(buf): return None
+        return struct.unpack_from("<I", row, 552)[0]   # dwInOctets
+    except (OSError, AttributeError): return None
+
 def human(n):
     for unit in ["B", "KB", "MB", "GB", "TB"]:
         if abs(n) < 1024: return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
@@ -485,8 +547,11 @@ AUTO_CLEAN_TASK = "PC Turbo - limpeza semanal"
 
 def auto_clean_set(exe, on):
     """Liga/desliga a tarefa agendada do Windows que roda "PC Turbo --auto-clean" toda segunda ao meio-dia. Devolve True se deu certo."""
-    if on: code, _ = run(["schtasks", "/Create", "/TN", AUTO_CLEAN_TASK, "/TR", f'"{exe}" --auto-clean', "/SC", "WEEKLY", "/D", "MON", "/ST", "12:00", "/F"], timeout=30)
-    else: code, _ = run(["schtasks", "/Delete", "/TN", AUTO_CLEAN_TASK, "/F"], timeout=30)
+    # /RL HIGHEST: o .exe exige administrador, e sem isso a tarefa era recusada pelo Windows na hora marcada
+    if on: code, _ = run(["schtasks", "/Create", "/RL", "HIGHEST", "/TN", AUTO_CLEAN_TASK, "/TR", f'"{exe}" --auto-clean', "/SC", "WEEKLY", "/D", "MON", "/ST", "12:00", "/F"], timeout=30)
+    else:
+        code, _ = run(["schtasks", "/Delete", "/TN", AUTO_CLEAN_TASK, "/F"], timeout=30)
+        if code and run(["schtasks", "/Query", "/TN", AUTO_CLEAN_TASK], timeout=30)[0]: code = 0   # já não existia
     return code == 0
 
 def auto_clean_due(last_iso, now, days=8):
@@ -508,7 +573,7 @@ def wu_busy():
     return any(svc_running(s) != "Stopped" for s in ("wuauserv", "bits", "TrustedInstaller"))   # sem leitura = trata como ocupado
 
 def clean_system(log):
-    ti=tf=0; win=os.getenv("WINDIR",r"C:\Windows")
+    note=""; ti=tf=0; win=os.getenv("WINDIR",r"C:\Windows")
     paths=[
         (os.path.join(os.getenv("LOCALAPPDATA",""),"D3DSCache"),"cache de shaders DirectX"),
         (os.path.join(os.getenv("LOCALAPPDATA",""),"NVIDIA","DXCache"),"cache NVIDIA DX"),
@@ -519,11 +584,11 @@ def clean_system(log):
         i,f=purge_dir(path,log,label); ti+=i; tf+=f
     if is_admin():
         # Nunca para o Windows Update: apagar o cache no meio de um download/instalação pode corromper a atualização.
-        if wu_busy(): log("ignorado    cache do Windows Update: há atualização em andamento ou reinício pendente")
+        if wu_busy(): note=" Os downloads do Windows Update ficaram: ele está ligado ou espera um reinício."; log("ignorado    cache do Windows Update: há atualização em andamento ou reinício pendente")
         else:
             i,f=purge_dir(os.path.join(win,"SoftwareDistribution","Download"),log,"cache de downloads do Windows Update"); ti+=i; tf+=f
         run(["ipconfig","/flushdns"])   # a Lixeira NÃO é esvaziada: seria irreversível e inesperado
-    return True,f"{ti} itens removidos, {human(tf)} liberados."
+    return True,f"{ti} itens removidos, {human(tf)} liberados.{note}"
 
 def network_tune(log):
     base=r"HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"; failures=0

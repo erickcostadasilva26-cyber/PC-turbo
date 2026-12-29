@@ -217,11 +217,12 @@ def build_tasks():
     t.append(Task("hags", "🖥", "Agendamento de GPU por hardware", "gpu", "Deixa a própria GPU gerenciar sua fila de trabalho.", ["Grava HwSchMode = 2"], a_, c_, level="Seguro", reboot=True, why="A própria GPU assume o agendamento, tirando carga do processador.", gain=(0, 5), ops=HAGS_OPS))
 
     VFX_OPS = [(VISUALFX, "VisualFXSetting", "dword", 2), (DESKTOP, "UserPreferencesMask", "binary", bytes.fromhex("9012038010000000")), (DESKTOP, "MenuShowDelay", "sz", "0"), (EXPLORER_ADV, "TaskbarAnimations", "dword", 0), (EXPLORER_ADV, "ListviewAlphaSelect", "dword", 0), (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", "dword", 0), (r"HKCU\Software\Microsoft\Windows\DWM", "EnableAeroPeek", "dword", 0)]
-    a_, c_ = reg_ops(VFX_OPS, "Animações e transparências desligadas.")
+    a_, c_ = user_ops(VFX_OPS, "Animações e transparências desligadas.")
     t.append(Task("visualfx", "✨", "Interface sem animações", "desempenho", "Desliga animações, sombras e transparência da área de trabalho.", ["Coloca os efeitos visuais no modo de melhor desempenho"], a_, c_, admin=False, level="Seguro", why="A transparência é desenhada pela GPU a cada quadro.", gain=(1, 4), ops=VFX_OPS))
 
     SYSMAIN_OPS = [(PREFETCH, "EnablePrefetcher", "dword", 0), (PREFETCH, "EnableSuperfetch", "dword", 0)]
-    a_, c_ = reg_ops(SYSMAIN_OPS, "Prefetch e Superfetch desligados.")
+    a_, sys_c = reg_ops(SYSMAIN_OPS, "Prefetch e Superfetch desligados.")
+    def c_(): return sys_c() and svc_start_type("SysMain") in (None, 4)   # religado em Serviços: deixa de estar aplicado
     def sysmain_apply(log):
         cur=svc_start_type("SysMain")
         if cur is not None and cur!=4:
@@ -255,9 +256,9 @@ def build_tasks():
     a_, c_ = reg_ops(GM_OPS, "Modo de jogo ligado e gravação em segundo plano desligada.")
     t.append(Task("gamemode", "🎮", "Modo de jogo sem gravação de fundo", "jogos", "Liga o Game Mode e desliga o gravador do Xbox Game Bar.", ["Ativa o Modo de Jogo", "Desliga a gravação em segundo plano"], a_, c_, level="Seguro", why="A gravação em segundo plano codifica vídeo enquanto você joga.", gain=(3, 8), ops=GM_OPS))
 
-    MM_OPS = [(SYSPROFILE, "SystemResponsiveness", "dword", 0), (MMCSS_GAMES, "GPU Priority", "dword", 8), (MMCSS_GAMES, "Priority", "dword", 6), (MMCSS_GAMES, "Scheduling Category", "sz", "High"), (MMCSS_GAMES, "SFIO Priority", "sz", "High"), (MMCSS_GAMES, "Affinity", "dword", 0), (MMCSS_GAMES, "Background Only", "sz", "False"), (MMCSS_GAMES, "Clock Rate", "dword", 10000)]
+    MM_OPS = [(SYSPROFILE, "SystemResponsiveness", "dword", 10), (MMCSS_GAMES, "GPU Priority", "dword", 8), (MMCSS_GAMES, "Priority", "dword", 6), (MMCSS_GAMES, "Scheduling Category", "sz", "High"), (MMCSS_GAMES, "SFIO Priority", "sz", "High"), (MMCSS_GAMES, "Affinity", "dword", 0), (MMCSS_GAMES, "Background Only", "sz", "False"), (MMCSS_GAMES, "Clock Rate", "dword", 10000)]
     a_, c_ = reg_ops(MM_OPS, "Perfil multimídia do Windows ajustado para jogos.")
-    t.append(Task("mmcss", "🎚", "Perfil multimídia para jogos", "jogos", "Dá prioridade ao jogo no processador e na placa de vídeo, e reserva para ele a fatia guardada para tarefas de fundo.", ["Zera a reserva do sistema para segundo plano"], a_, c_, level="Seguro", why="Por padrão o Windows reserva parte da CPU para tarefas de fundo; o ajuste reduz essa reserva. O efeito varia por jogo e PC.", gain=(2, 6), ops=MM_OPS))
+    t.append(Task("mmcss", "🎚", "Perfil multimídia para jogos", "jogos", "Dá prioridade ao jogo no processador e na placa de vídeo, e diminui a fatia guardada para tarefas de fundo.", ["Reduz de 20% para 10% a fatia do processador guardada para tarefas de fundo (o mínimo que o Windows aceita)"], a_, c_, level="Seguro", why="Por padrão o Windows reserva parte da CPU para tarefas de fundo; o ajuste reduz essa reserva. O efeito varia por jogo e PC.", gain=(2, 6), ops=MM_OPS))
 
     t.append(Task("cs2prio", "🔫", "Prioridade permanente para o CS2", "jogos", "Faz o cs2.exe sempre iniciar em prioridade alta.", ["Define prioridade alta de processador para cs2.exe"], cs2_priority, cs2_priority_check, level="Seguro", why="As chaves fazem o Windows aplicar a prioridade sozinho.", gain=(1, 4)))
     t.append(Task("cs2cfg", "📄", "Criar autoexec do CS2", "jogos", "Grava um autoexec.cfg com limites de quadros e opções de rede.", ["Localiza o CS2 por todas as bibliotecas da Steam"], cs2_config, cs2_config_check, admin=False, level="Seguro", why="fps_max 0 tira o teto de quadros dentro da partida.", gain=(0, 5)))
@@ -287,11 +288,11 @@ def build_tasks():
     t.append(Task("printer", "🖨", "Desligar a fila de impressão", "sistema", "Só vale a pena se você não tem impressora conectada.", ["Desativa o spooler de impressão"], pr_a, pr_c, level="Avançado", why="O spooler roda mesmo sem impressora instalada.", gain=(0, 1)))
 
     t.append(Task("cleantemp", "🧹", "Limpar arquivos temporários", "limpeza", "Apaga o que Windows e programas deixaram para trás.", ["Percorre quatro pastas de temporários"], clean_temp, None, admin=False, level="Seguro", reversible=False, why="Instaladores e navegadores quase nunca limpam essas pastas.", gain=(0, 0), gain_note="libera espaço em disco"))
-    t.append(Task("cleansystem", "🗑", "Limpeza profunda do sistema", "limpeza", "Remove caches grandes que o Windows mantém.", ["Para o serviço de atualização, limpa o cache e religa", "Limpa o cache de DNS (a Lixeira não é esvaziada)"], clean_system, None, level="Avançado", reversible=False, why="Shaders corrompidos causam travadinha e tela preta.", gain=(0, 0), gain_note="libera espaço e corrige shaders"))
+    t.append(Task("cleansystem", "🗑", "Limpeza profunda do sistema", "limpeza", "Remove caches grandes que o Windows mantém.", ["Apaga o cache de shaders do DirectX e da placa de vídeo", "Apaga os downloads do Windows Update, só se ele estiver parado", "Limpa o cache de DNS (a Lixeira não é esvaziada)"], clean_system, None, level="Avançado", reversible=False, why="Shaders corrompidos causam travadinha e tela preta.", gain=(0, 0), gain_note="libera espaço e corrige shaders"))
 
     MOUSE_KEY = r"HKCU\Control Panel\Mouse"
     RAW_OPS = [(MOUSE_KEY, "MouseSpeed", "sz", "0"), (MOUSE_KEY, "MouseThreshold1", "sz", "0"), (MOUSE_KEY, "MouseThreshold2", "sz", "0")]
-    a_, c_ = reg_ops(RAW_OPS, "Aceleração do ponteiro desativada.")
+    a_, c_ = user_ops(RAW_OPS, "Aceleração do ponteiro desativada.")
     t.append(Task("rawinput", "🖱", "Desativar aceleração do mouse", "jogos", "Faz o Windows mover o cursor de forma linear.", ["Desliga a opção 'Aprimorar precisão do ponteiro'"], a_, c_, admin=False, level="Seguro", why="Com aceleração, o mesmo movimento físico desloca o cursor por distâncias diferentes.", gain=(0, 0), gain_note="mira mais previsível", ops=RAW_OPS))
 
     HID_OPS = [(r"HKLM\SYSTEM\CurrentControlSet\Services\mouclass\Parameters", "MouseDataQueueSize", "dword", 20), (r"HKLM\SYSTEM\CurrentControlSet\Services\kbdclass\Parameters", "KeyboardDataQueueSize", "dword", 20)]
@@ -314,7 +315,7 @@ def build_tasks():
     t.append(Task("usbsuspend", "🔌", "Impedir que o USB entre em economia", "jogos", "O Windows pode suspender portas USB ociosas por um instante.", ["Desativa a suspensão seletiva de USB"], usb_suspend_apply, usb_suspend_check, level="Seguro", why="Num mouse isso aparece como microtravada ao retomar o movimento.", gain=(0, 0), gain_note="pode reduzir microtravadas do mouse"))
 
     ACCESS_OPS = [(r"HKCU\Control Panel\Accessibility\StickyKeys", "Flags", "sz", "506"), (r"HKCU\Control Panel\Accessibility\ToggleKeys", "Flags", "sz", "58"), (r"HKCU\Control Panel\Accessibility\Keyboard Response", "Flags", "sz", "122")]
-    a_, c_ = reg_ops(ACCESS_OPS, "Atalhos de acessibilidade desativados.")
+    a_, c_ = user_ops(ACCESS_OPS, "Atalhos de acessibilidade desativados.")
     t.append(Task("stickykeys", "⌨", "Impedir pop-ups de acessibilidade no jogo", "jogos", "Segurar Shift/WASD pode abrir aviso de Teclas de Aderência na partida.", ["Desativa os atalhos automáticos de acessibilidade"], a_, c_, admin=False, level="Seguro", why="O aviso rouba o foco da janela do jogo.", gain=(0, 0), gain_note="evita perder o foco", ops=ACCESS_OPS))
     t += gpu_tasks({b for _, b in gpu_adapters()})
     if CUSTOM.get("cleanup_folders"):
