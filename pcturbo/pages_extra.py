@@ -10,6 +10,7 @@ from .theme import *  # noqa: F401,F403
 from .widgets import *  # noqa: F401,F403
 from .tools import *  # noqa: F401,F403
 from .maintenance import *  # noqa: F401,F403
+from .caches import *  # noqa: F401,F403
 from .report import *  # noqa: F401,F403
 from .updates import *  # noqa: F401,F403
 
@@ -177,8 +178,7 @@ class MaintenancePages:
         cv = tk.Canvas(parent, width=size, height=size, bg=bg, highlightthickness=0)
         if path:
             try:
-                img = tk.PhotoImage(file=path); w = img.width()
-                if w > size: img = img.zoom(3).subsample(max(1, round(w * 3 / size)))   # 32 px do Windows vira 24 px
+                img = fit_icon(tk.PhotoImage(file=path), size)
                 cv.create_image(size / 2, size / 2, image=img); cv._img = img   # guarda a referência, senão a imagem some
                 return cv
             except tk.TclError: pass
@@ -677,7 +677,7 @@ class MaintenancePages:
             for it in shown[:30]:
                 row = self._row(lst, it["name"], [(f"versão {it['version'] or '—'}", None)],
                                 button=("Removendo…" if removing == it["id"] else "Desinstalar", "danger_ghost", (lambda it=it: self.uninstall_program(it)) if not removing else (lambda: None)))
-                self._program_icon(row, it, 28).pack(side="left", padx=(12, 0), before=row.winfo_children()[0])
+                self._program_icon(row, it, 32).pack(side="left", padx=(12, 0), before=row.winfo_children()[0])
             missing = [it for it in shown[:30] if it["id"] not in getattr(self, "_prog_icons", {})]
             if missing: self._load_program_icons(missing, page="programas", tag=f"wl:{f.get()}")
             if len(shown) > 30: self._note(lst, f"Mostrando 30 de {len(shown)}. Digite parte do nome para achar o programa.")
@@ -715,6 +715,117 @@ class MaintenancePages:
             self.backup_result = "Backup salvo com: " + (", ".join(items) if items else "nada") + ". A pasta foi aberta."
             open_in_explorer(folder)
         self._run_bg("backup", "programas", lambda: run_backup(folder, with_keys, self.console), done)
+
+    # ================================================================ Limpeza: cache de navegadores e programas
+    def _build_cache_section(self, parent):
+        box, actions = self._section(parent, "limpeza", "#4B2B1B", C["risk"], "Cache de navegadores e programas",
+                                     "Apaga cópias temporárias que cada programa refaz sozinho. Senhas, logins, histórico, favoritos e downloads não são tocados.", pady=(8, 8))
+        busy = self._flag("caches"); apps = getattr(self, "caches_result", None); off = set(SETTINGS.get("cache_off") or [])
+        chosen = [a for a in apps or () if a["name"] not in off]
+        self.btn(actions, getattr(self, "_caches_doing", "Procurando…") if busy else ("Procurar de novo" if apps is not None else "Procurar caches"), "info",
+                 self.find_caches, big=True, disabled=busy).pack(side="left", padx=(0, 12))
+        if apps: self.btn(actions, f"Limpar caches ({human(sum(a['bytes'] for a in chosen))})" if chosen else "Limpar caches", "apply", self.clean_caches, big=True, disabled=busy or not chosen).pack(side="left", padx=(0, 12))
+        if list_receipts(): self.btn(actions, "Ver último recibo", "details", self.show_last_receipt, big=True, disabled=busy).pack(side="left")
+        if getattr(self, "cache_receipt", None): self._note(box, "Última limpeza: " + receipt_summary(self.cache_receipt), C["ok"], bold=True)
+        if busy: self._skeleton(box); return
+        if apps is None: return
+        if not apps: self._note(box, "Nenhum cache para limpar nos programas que o PC Turbo conhece.", C["ok"], bold=True); return
+        for a in apps:
+            lines = [(f"{a['kind']}, {_count(len(a['files']), 'arquivo', 'arquivos')}", None)]
+            row = self._row(box, a["name"], lines, human(a["bytes"]), "info", ("Ver arquivos", "info", lambda a=a: self.show_cache_files(a)))
+            if a["pids"]: pill_tag(row, "Aberto agora", C["warn"], bg=C["raised"], fill=KIND_COLORS["warn"][1], font=(self.font, 9, "bold"), mark="dot").pack(side="right", padx=(0, 12))
+            var = tk.BooleanVar(value=a["name"] not in off)
+            def toggle(*_, name=a["name"], v=var):
+                now = set(SETTINGS.get("cache_off") or []); (now.discard if v.get() else now.add)(name)
+                save_settings(cache_off=sorted(now)); self.root.after_idle(lambda: self._rerender("limpeza"))
+            var.trace_add("write", toggle)
+            first = row.winfo_children()[0]
+            CheckBadge(row, var, bg=C["raised"], size=22).pack(side="left", padx=(12, 0), before=first)
+            self._program_icon(row, {"id": "cache:" + a["name"], "name": a["name"]}, 32).pack(side="left", padx=(12, 0), before=first)
+        self._load_program_icons([{"id": "cache:" + a["name"], "name": a["name"]} for a in apps], page="limpeza", tag="caches")
+
+    def _caches_bg(self, doing, work, done=None):
+        self._caches_doing = doing
+        def finish(res, err):
+            if err: self.toast("Não deu para concluir. Veja o Registro.", "err")
+            if done: done(res)
+        self._run_bg("caches", "limpeza", work, finish)
+
+    def _scan_caches(self): self.caches_result = scan_app_caches(running_programs())
+
+    def find_caches(self): self._caches_bg("Procurando…", self._scan_caches)
+
+    def clean_caches(self):
+        off = set(SETTINGS.get("cache_off") or [])
+        chosen = [a for a in getattr(self, "caches_result", None) or () if a["name"] not in off]
+        if not chosen: return
+        opened = [a for a in chosen if a["pids"]]
+        if opened: self._ask_close_and_clean(chosen, opened); return
+        if messagebox.askyesno(APP, f"Apagar {human(sum(a['bytes'] for a in chosen))} de cache de {', '.join(a['name'] for a in chosen)}?\n\n"
+                               "Os arquivos não voltam, mas cada programa refaz o cache. Sites e programas podem abrir um pouco mais devagar na primeira vez.", parent=self.root):
+            self._clean_caches_go(chosen, [])
+
+    def _ask_close_and_clean(self, chosen, opened):
+        """Há programa aberto entre os marcados: fechar e limpar tudo, limpar só os fechados ou cancelar."""
+        closed = [a for a in chosen if not a["pids"]]; one = len(opened) == 1
+        w, body, footer = self._detail_shell("Limpar caches"); w.minsize(780, 360); self._fit_dialog(w, 780, 440)
+        tk.Label(body, text=f"{_count(len(opened), 'programa está aberto', 'programas estão abertos')}", bg=C["detail"], fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w", padx=30, pady=(24, 8))
+        self._bullets(body, [f"{a['name']}, {human(a['bytes'])}" for a in opened], mark="●", color=C["warn"])
+        self._paragraph(body, f"Para limpar, {'ele precisa' if one else 'eles precisam'} ser {'fechado' if one else 'fechados'}. O PC Turbo fecha na hora: salve antes o que estiver aberto, como um texto pela metade ou uma janela anônima.", C["text"])
+        self._paragraph(body, "Os arquivos apagados não voltam, mas cada programa refaz o próprio cache.")
+        def go(apps, close): w.destroy(); self._clean_caches_go(apps, close)
+        self.btn(footer, f"Fechar e limpar {'tudo' if len(chosen) > 1 else ''}".strip(), "apply", lambda: go(chosen, opened), big=True).pack(side="right", padx=(0, 16), pady=12)
+        if closed: self.btn(footer, f"Limpar só os fechados ({human(sum(a['bytes'] for a in closed))})", "go", lambda: go(closed, []), big=True).pack(side="right", padx=12, pady=12)
+        self.btn(footer, "Cancelar", "ghost", w.destroy, big=True).pack(side="left", padx=16, pady=12)
+        w.bind("<Escape>", lambda _e: w.destroy())
+
+    def _clean_caches_go(self, apps, close):
+        """`close`: só os programas que a pessoa viu na pergunta. Um que abriu depois dela não é encerrado, é pulado."""
+        def work():
+            running = running_programs()
+            if running is None: raise RuntimeError("não deu para ver quais programas estão abertos; nada foi apagado")
+            pids = sorted({p for a in close for x in a["exes"] for p in running.get(x, ())})
+            if pids:
+                code, out = kill_processes(pids); self.console(f"fechar {', '.join(a['name'] for a in close)}: código {code} {str(out or '').strip()[:200]}")
+                time.sleep(1.5)   # o Windows leva um instante para soltar os arquivos
+                running = running_programs()
+                if running is None: raise RuntimeError("não deu para confirmar que os programas fecharam; nada foi apagado")
+            self.cache_receipt = clean_app_caches(apps, running, self.console)
+            try: save_receipt(self.cache_receipt)
+            except OSError as ex: self.console(f"o recibo não foi salvo: {ex}")
+            self._scan_caches()
+            return self.cache_receipt
+        def done(r):
+            if r: self.toast(receipt_summary(r), "ok" if r["bytes"] else "warn", icon="limpeza")
+        self._caches_bg("Fechando e limpando…" if close else "Limpando…", work, done)
+
+    def show_cache_files(self, a):
+        shown = a["files"][:5000]
+        text = "Pastas\n" + "\n".join("  " + f for f in a["folders"]) + "\n\nArquivos, do maior para o menor\n" + "\n".join(f"{human(s):>10}  {p}" for s, p in shown)
+        if len(a["files"]) > len(shown): text += f"\n\nE mais {len(a['files']) - len(shown)} arquivos menores nessas mesmas pastas."
+        self._text_window(f"Cache: {a['name']}", f"{_count(len(a['files']), 'arquivo', 'arquivos')}, {human(a['bytes'])}. É só isto que a limpeza apaga.", text)
+
+    def show_last_receipt(self):
+        try:
+            with open(list_receipts()[0], encoding="utf-8") as f: text = f.read()
+        except (OSError, IndexError): self.toast("O recibo não pôde ser aberto.", "warn"); return
+        self._text_window("Último recibo", "O que saiu e o que ficou na última limpeza de cache.", text)
+
+    def _text_window(self, title, intro, text):
+        """Janela só de leitura para listas longas (a rolagem é do próprio Text, que aguenta milhares de linhas)."""
+        w = tk.Toplevel(self.root); w.title(title); w.configure(bg=C["detail"]); w.transient(self.root)
+        self._fit_dialog(w, 900, 640, 560, 380)
+        footer = tk.Frame(w, bg=C["sidebar"], height=66); self._dock_footer(footer); footer.pack_propagate(False)
+        self.btn(footer, "Fechar", "ghost", w.destroy, big=True).pack(side="right", padx=16, pady=12)
+        tk.Label(w, text=title, bg=C["detail"], fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w", padx=24, pady=(20, 2))
+        tk.Label(w, text=intro, bg=C["detail"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w", padx=24, pady=(0, 12))
+        area = tk.Frame(w, bg=C["raised"]); area.pack(fill="both", expand=True, padx=24, pady=(0, 16))
+        view = tk.Text(area, bg=C["raised"], fg=C["text"], bd=0, highlightthickness=0, font=("Consolas", 9), wrap="none", padx=14, pady=12)
+        ys = tk.Scrollbar(area, orient="vertical", command=view.yview); xs = tk.Scrollbar(area, orient="horizontal", command=view.xview)
+        view.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        ys.pack(side="right", fill="y"); xs.pack(side="bottom", fill="x"); view.pack(side="left", fill="both", expand=True)
+        view.insert("1.0", text); view.configure(state="disabled")
+        w.bind("<Escape>", lambda _e: w.destroy()); w.grab_set(); view.focus_set()
 
     # ================================================================ Limpeza: espaço e duplicados
     def _build_space_section(self, parent):
@@ -940,8 +1051,7 @@ class MaintenancePages:
         if not png: return None
         if png not in self._proc_photos:
             try:
-                raw = tk.PhotoImage(file=png); f = max(1, raw.width() // 20)
-                self._proc_photos[png] = raw.subsample(f, f) if f > 1 else raw
+                self._proc_photos[png] = fit_icon(tk.PhotoImage(file=png), 22)
             except tk.TclError: self._proc_photos[png] = None
         return self._proc_photos[png]
 

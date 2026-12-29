@@ -164,6 +164,7 @@ def build_search_items(tasks, services):
             ("programas", "Instalar um programa", "Programas", "busca", "instalar baixar app winget"),
             ("programas", "Desinstalar um programa", "Programas", "limpeza", "desinstalar remover tirar app"),
             ("programas", "Backup antes de formatar", "Programas", "restauracao", "backup formatar wifi impressora reinstalar"),
+            ("limpeza", "Cache de navegadores e programas", "Limpeza", "limpeza", "cache navegador chrome edge firefox discord spotify teams steam limpar recibo"),
             ("limpeza", "O que ocupa espaço", "Limpeza", "disco", "espaco cheio pasta grande arquivo grande"),
             ("limpeza", "Arquivos duplicados", "Limpeza", "copias", "duplicado repetido copia igual"),
             ("diagnostico", "Impressão travada", "Diagnóstico", "impressora", "impressora fila travada imprimir spooler documento preso"),

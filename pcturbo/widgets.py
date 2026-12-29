@@ -21,6 +21,15 @@ ICON_DATA = {
 }
 
 
+def icon_scale(w, size):
+    """(zoom, subsample) para um ícone de `w` px caber em `size` px. Arredonda para baixo do quadro: se passar, o Canvas corta as bordas."""
+    if w <= size: return 1, 1
+    return max(((z, -(-w * z // size)) for z in range(1, 9)), key=lambda p: -(-w * p[0] // p[1]))
+
+def fit_icon(img, size):
+    z, s = icon_scale(max(img.width(), img.height()), size)
+    return img if s == 1 else img.zoom(z).subsample(s)
+
 def pick_font():
     families = set(tkfont.families())
     for name in ("Segoe UI Variable Text", "Segoe UI", "Inter", "DejaVu Sans", "Helvetica"):

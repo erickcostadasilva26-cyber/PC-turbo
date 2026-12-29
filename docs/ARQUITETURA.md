@@ -23,6 +23,7 @@ Para quem vai mexer no código. O que mudou em cada versão está no `CHANGELOG.
 | `widgets.py` | Componentes: `Card`, `PillButton`, `CheckBadge`, `draw_line_icon`, `NavItem`, `Scrollable` |
 | `tools.py` | Monitor de CPU/RAM e catálogo da limpeza detalhada |
 | `maintenance.py` | Dispositivos com problema, Microsoft Defender, Windows Update, análise do espaço, arquivos duplicados (Lixeira) |
+| `caches.py` | Cache de navegadores e programas: lista `CACHE_APPS`, procura, limpeza e recibos (`%LOCALAPPDATA%\PC Turbo\recibos`). Nunca incluir cookies, senhas ou histórico |
 | `report.py` | Relatório do PC (HTML), pacote de suporte (zip), backup antes de formatar |
 | `updates.py` | winget (buscar, listar, instalar, desinstalar), instalação no PC (`--install` pela tela, `--uninstall` pelo Windows) e atualização automática |
 | `pages_extra.py` | Telas Diagnóstico e Programas, seções novas da Limpeza e "PC Turbo neste PC" (classe `MaintenancePages`, que a `App` herda) |

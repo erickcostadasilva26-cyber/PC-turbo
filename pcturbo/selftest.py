@@ -9,6 +9,7 @@ from .theme import *  # noqa: F401,F403
 from .widgets import *  # noqa: F401,F403
 from .tools import *  # noqa: F401,F403
 from .maintenance import *  # noqa: F401,F403
+from .caches import *  # noqa: F401,F403
 from .report import *  # noqa: F401,F403
 from .updates import *  # noqa: F401,F403
 from .app import *  # noqa: F401,F403
@@ -235,6 +236,32 @@ def self_test():
             ok3 = len(safe_to_remove(paths, paths)) == 2 and safe_to_remove(paths, paths[:1]) == paths[:1] and safe_to_remove(paths, ["/fora"]) == []
             return ok1 and part["partial"] and ok2 and ok3
     check("espaço e duplicados: soma pastas, acha cópias iguais e sempre deixa uma", _space_dups)
+    def _app_caches():
+        with tempfile.TemporaryDirectory() as td:
+            loc, roam, rec = (os.path.join(td, x) for x in ("L", "R", "recibos"))
+            def put(root, rel, n=10):
+                p = os.path.join(root, *rel.split("/")); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "wb").write(b"x" * n); return p
+            ud = "Google/Chrome/User Data/"
+            gone = [put(loc, ud + "Default/Cache/Cache_Data/f_1", 100), put(loc, ud + "Profile 2/Code Cache/js/a"), put(loc, ud + "ShaderCache/d")]
+            kept = [put(loc, ud + p) for p in ("Default/Login Data", "Default/History", "Default/Network/Cookies", "Default/Service Worker/CacheStorage/x", "Local State")]
+            disc, song = put(roam, "discord/Cache/x"), put(loc, "Spotify/Storage/musica"); gone.append(put(loc, "Spotify/Data/x", 5))
+            outside = put(td, "fora/importante.txt")
+            try: os.symlink(os.path.dirname(outside), os.path.join(loc, *(ud + "Default/GPUCache").split("/")), target_is_directory=True)
+            except OSError: pass   # no Windows, criar link pode exigir permissão
+            running = {"discord": [7]}; apps = scan_app_caches(running, {"local": loc, "roaming": roam})
+            ok = [a["name"] for a in apps] == ["Google Chrome", "Discord", "Spotify"] and apps[0]["bytes"] == 120 and apps[1]["pids"] == [7]
+            late = put(loc, ud + "Default/Cache/depois-da-previa")
+            sim = SIM; freed = record_freed; _setg("SIM", False); _setg("record_freed", lambda n: None)
+            try: r = clean_app_caches(apps, running, lambda *_: None)
+            finally: _setg("SIM", sim); _setg("record_freed", freed)
+            ok = ok and not any(map(os.path.exists, gone)) and all(map(os.path.exists, kept + [disc, song, outside, late])) and r["bytes"] == 125 and r["apps"][1]["open"]
+            text = open(save_receipt(r, rec), encoding="utf-8").read()
+            for i in range(12): put(rec, f"limpeza_2020-01-01_0000{i:02d}.txt")
+            save_receipt(r, rec)
+            return ok and "pulado: o programa estava aberto" in text and gone[0] in text and len(list_receipts(rec)) == RECEIPTS_KEPT and "2020" not in list_receipts(rec)[0]
+    check("cache de programas: apaga só o cache da prévia, pula programa aberto, não segue link e guarda recibo", _app_caches)
+    check("ícone de programa: cabe no quadro sem cortar as bordas", lambda: all(size - 2 <= -(-w * z // s) <= size for w in (32, 48, 256) for size in (22, 24, 26, 28, 32) for z, s in [icon_scale(w, size)]) and icon_scale(32, 32) == (1, 1))
+    check("cache de programas: nenhuma pasta com dados pessoais", lambda: all(p.rsplit("/", 1)[-1] in CHROMIUM_CACHE + FIREFOX_CACHE + VSCODE_EXTRA + ("Data",) for a in CACHE_APPS for p in a[4]))
     _rep = build_report_html({"app": APP, "version": VERSION, "when": "hoje", "computer": "PC<b>", "info": {"cpu": "Intel <script>x</script>"},
                               "metrics": {"free_gb": 10, "uptime_h": 5}, "devices": [{"name": "<img src=x>", "why": "a", "tip": "b", "code": 28, "kind": "driver"}],
                               "attention": [("warn", "Pouco espaço")], "history": {"freed": 0, "changes": 3, "undoable": 1}})

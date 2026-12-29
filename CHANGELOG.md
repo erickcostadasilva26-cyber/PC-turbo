@@ -1,5 +1,16 @@
 # O que mudou no PC Turbo
 
+## 6.5.0 — dezembro de 2026
+
+**Novidades**
+- Limpeza: "Cache de navegadores e programas" encontra o cache de Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Discord, Spotify, Teams, Steam, VS Code e outros, e mostra quanto cada um ocupa. Senhas, logins, histórico, favoritos e downloads não são tocados.
+- "Ver arquivos" mostra cada arquivo antes de apagar. Desmarque um programa para ele ficar sempre de fora.
+- Programa aberto aparece com a etiqueta "Aberto agora". Ao limpar, o PC Turbo pergunta se pode fechar esses programas e limpar tudo, ou limpar só os que já estão fechados.
+- "Ver último recibo" mostra o que saiu, o que não saiu e o que foi pulado. Os 10 últimos ficam guardados.
+
+**Correções**
+- Ícones de programas não saem mais com as bordas cortadas (o do Chrome parecia quadrado) em Desinstalar um programa, Programas pesados agora e no cache de programas.
+
 ## 6.4.1 — dezembro de 2026
 
 **Mudanças**
