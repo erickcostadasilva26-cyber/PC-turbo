@@ -1050,7 +1050,7 @@ class App(MaintenancePages):
         if it["kind"] == "task" and it["key"] in self.by_id: self.root.after(60, lambda: self.show_details(self.by_id[it["key"]]))
 
     def open_search(self, _e=None):
-        if self._report_open(): return "break"   # não abre por cima de quem está escrevendo um relato
+        if self._card_open(): return "break"   # não abre por cima de quem está escrevendo um relato
         old = getattr(self, "_search_win", None)
         if old is not None and old.winfo_exists():
             self._search_entry.focus_set(); return "break"
@@ -2713,11 +2713,14 @@ class App(MaintenancePages):
         state = getattr(self, "drivers_state", None); busy = self._flag("drvscan"); pend = group_driver_updates(self.drivers) if state == "ok" else []
         care = [d for d in pend if driver_needs_care(d)]; easy = [d for d in pend if d not in care]; n = len(easy)
         again = ("Pesquisar de novo", "info", self.scan_drivers)
+        # Peças com erro que o Diagnóstico achou e o Windows Update não tem como resolver: sem isto a tela dizia "em dia" e a pessoa ficava sem saída.
+        stuck = [x for x in ((getattr(self, "devices_result", None) or {}).get("items") or []) if x["kind"] == "driver" and not self._is_ignored(x) and x["name"] not in {d["name"] for d in pend}] if state == "ok" and not busy else []
         if busy or state is None: self._band("b", "Procurando drivers novos…", "Pergunta ao Windows Update. Pode levar alguns minutos, e dá para usar as outras telas.")
         elif state == "error": self._band("b", "Não deu para concluir a pesquisa", "Confira a internet e tente de novo. O motivo está no Registro.", again)
         elif n: self._band("g", f"{_count(n, 'driver tem', 'drivers têm')} versão nova", "Vem do Windows Update, da Microsoft ou do fabricante da peça.",
                            ("Atualizar" if n == 1 else f"Atualizar os {n}", "go", lambda: self.install_driver(easy[0]) if n == 1 else self.update_all_drivers(easy)))
         elif not pend and getattr(self, "_drivers_done", None): self._band("y", "Falta reiniciar o PC", "O driver novo já foi instalado e entra em uso no próximo reinício.", again)
+        elif not pend and stuck: self._band("y", f"O Windows não tem driver para {_count(len(stuck), 'peça', 'peças')}", "O resto está em dia. Veja abaixo onde procurar.", again)
         elif not pend: self._band("g", "Seus drivers estão em dia", "Nenhuma peça tem versão mais nova no Windows Update.", again)
         else: self._band("y", "Há uma atualização que pede cuidado", "Leia antes de instalar.", again)
         def row(d, careful):
@@ -2726,7 +2729,9 @@ class App(MaintenancePages):
             see = self._act("Ver antes" if careful else "Detalhes", "caution" if careful else "ghost", lambda: self.show_driver_details(d))
             return name, text, [see] if careful else [see, self._act("Atualizar", "go", lambda: self.install_driver(d))]
         self._lanes([(1, [("g", "Pode atualizar", "Se der problema, use \"Reverter driver\" no Gerenciador de Dispositivos.", [row(d, False) for d in easy]),
-                          ("y", "Pense antes", "BIOS e firmware: o PC não pode desligar durante a troca.", [row(d, True) for d in care])])])
+                          ("y", "Pense antes", "BIOS e firmware: o PC não pode desligar durante a troca.", [row(d, True) for d in care]),
+                          ("y", "Procure no site do fabricante", "O Diagnóstico achou erro nestas peças, e o Windows Update não tem driver para elas.",
+                           [(x["name"], f"{x['why']} Procure o driver no site da marca do PC (notebook) ou da própria peça, pelo modelo. (código {x['code']})", [self._act("Ignorar", "ghost", lambda x=x: self.ignore_device(x))]) for x in stuck])])])
         hidden = getattr(self, "drivers_hidden", 0) if state == "ok" else 0
         if hidden:
             l = tk.Label(self.page.body, text=f"{_count(hidden, 'pacote do Windows Update ficou', 'pacotes do Windows Update ficaram')} de fora: são mais antigos que o driver já instalado, ou uma versão repetida do mesmo aparelho.",

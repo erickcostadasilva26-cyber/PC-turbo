@@ -1,5 +1,12 @@
 # O que mudou no PC Turbo
 
+## 6.7.2 — dezembro de 2026
+
+**Novidades**
+- Diagnóstico: aparelho USB não reconhecido tem o botão Resolver, com o passo a passo.
+- Diagnóstico: dá para ignorar um aviso de dispositivo e mostrar de novo depois.
+- Drivers: diz quando o Windows não tem driver para uma peça e onde procurar.
+
 ## 6.7.1 — dezembro de 2026
 
 **Novidades**

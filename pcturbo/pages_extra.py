@@ -238,7 +238,11 @@ class MaintenancePages:
         if dev and dev["ok"]:
             for x in dev["items"]:
                 if x["kind"] == "disabled": good.append((x["name"], "Alguém desativou este dispositivo. Se foi você, está certo.", [self._done_label("Desativado", C["dim"])]))
-                else: bad.append((x["name"], f"{x['why']} {x['tip']} (código {x['code']})", ("Procurar driver", "danger", lambda: self.show("drivers"), False) if x["kind"] == "driver" else None))
+                elif self._is_ignored(x): good.append((x["name"], "Você pediu para ignorar. Não conta como problema.", [self._done_label("Ignorado", C["dim"]), self._act("Mostrar de novo", "ghost", lambda x=x: self.ignore_device(x, False))]))
+                else:
+                    main = {"driver": ("Procurar driver", "danger", lambda: self.show("drivers"), False), "usb": ("Resolver", "danger", lambda x=x: self.fix_usb(x), False)}.get(x["kind"])
+                    many = f" São {len(x['ids'])} iguais." if len(x["ids"]) > 1 else ""
+                    bad.append((x["name"], f"{x['why']} {x['tip']}{many} (código {x['code']})", main, [self._act("Ignorar", "ghost", lambda x=x: self.ignore_device(x))] if main else []))
             if not dev["items"]: good.append(("Dispositivos", "Nenhuma peça com erro.", [self._done_label("✓ Certo")]))
         elif dev: good.append(("Dispositivos", "O Windows não respondeu. Use Verificar de novo.", [self._done_label("Sem leitura", C["dim"])]))
         off = bool(pr and pr.get("start") == "Disabled"); fixing = self._flag("printfix")
@@ -256,7 +260,7 @@ class MaintenancePages:
         if bad: self._band("r", f"{_count(len(bad), 'problema encontrado', 'problemas encontrados')}", "; ".join(b[0] for b in bad), bad[0][2][:3] if len(bad) == 1 and bad[0][2] else again)
         elif reading: self._band("b", "Verificando seu PC…", "Leva alguns segundos. Nada é alterado.")
         else: self._band("g", "Nenhum problema encontrado", "Dispositivos, proteção contra vírus e impressão conferidos agora.", again)
-        self._lanes([(1, [("r", "Precisa de você", "Comece por aqui.", [(n, t, [self._act(*b)] if b else []) for n, t, b in bad]),
+        self._lanes([(1, [("r", "Precisa de você", "Comece por aqui.", [(n, t, (more[0] if more else []) + ([self._act(*b)] if b else [])) for n, t, b, *more in bad]),
                           ("g", "Está tudo bem", "Nada para fazer.", good), ("b", "Procurar e guardar", "Não muda nada no PC.", self._look_rows(wu))]),
                      (1, [("y", "Consertos", "Use quando algo parar. Cada um explica o que vai fazer e pergunta antes.", self._fix_rows(off))])])
         if self._flag("wu") or self._flag("wu_install") or getattr(self, "wu_install_result", None) or (wu and wu.get("items")): self.section_grid([(self._build_wu_section, True)])
@@ -296,6 +300,96 @@ class MaintenancePages:
 
     def check_devices(self):
         self._run_bg("devices", "diagnostico", read_problem_devices, lambda r, e: setattr(self, "devices_result", r or {"ok": False, "items": []}))
+
+    def _is_ignored(self, x):
+        """Ignorado só quando todos os iguais foram ignorados: um aparelho novo com o mesmo erro volta a avisar."""
+        return set(x["keys"]) <= set(SETTINGS.get("ignored_devices") or [])
+
+    def ignore_device(self, x, on=True):
+        now = [k for k in (SETTINGS.get("ignored_devices") or []) if k not in x["keys"]]
+        save_settings(ignored_devices=(now + x["keys"] if on else now)[-200:])
+        self.toast("Aviso ignorado. Para voltar atrás, use Mostrar de novo em \"Está tudo bem\"." if on else "O aviso voltou.", "info"); self._rerender(self.current_page)
+
+    def _card_open(self, *names):
+        """O cartão preso que está aberto (relato ou USB), ou None. Avisos e busca esperam ele fechar."""
+        for n in names or ("_report_card", "_usb_card"):
+            card = getattr(self, n, None)
+            if card is not None and card.winfo_exists(): return card
+        return None
+
+    USB_STEPS = (("Reiniciar a conexão", "O PC Turbo desliga e liga só este aparelho no Windows."),
+                 ("Tirar o hub ou a extensão", "Se você usa, desligue do PC e clique em Verificar de novo. O aviso sumiu? O problema é o hub ou algo ligado nele."),
+                 ("Achar o aparelho", "Desligue os aparelhos USB, um por vez, verificando de novo a cada um. Quando o aviso sumir, é o último que você tirou."),
+                 ("Trocar a porta e o cabo", "Ligue esse aparelho direto no PC, em outra porta. Se falhar em outro PC também, o defeito é nele."))
+
+    def fix_usb(self, x):
+        """Aparelho USB que não respondeu: tenta reiniciar a conexão e, se não bastar, mostra o que testar. Não há driver que resolva."""
+        if self._card_open("_usb_card") or self._need_admin(): return
+        bg, host = C["surface"], self.page.master; st = {"x": x, "phase": "fix"}
+        card = Card(host, bg=bg, border=C["blue"], radius=18, pad=24, outer_bg=C["bg"]); self._usb_card = card; box = card.content
+        head = tk.Label(box, text=x["name"], bg=bg, fg=C["text"], font=(self.font, 15, "bold"), justify="left"); head.pack(anchor="w"); self.fluid_wrap(head, box, margin=4)
+        foot = tk.Frame(box, bg=bg); foot.pack(side="bottom", fill="x", pady=(14, 0))
+        scroll = Scrollable(box, bg, slim=True); scroll.pack(fill="both", expand=True, pady=(4, 0)); body = scroll.body; wrapped = []
+        def close(_e=None):
+            card.destroy(); return "break"
+        def ignore(): close(); self.ignore_device(st["x"])
+        def label(parent, text, color, size=10, bold=False, **pk):
+            l = tk.Label(parent, text=text, bg=bg, fg=color, font=(self.font, size, "bold") if bold else (self.font, size), justify="left"); l.pack(anchor="w", **pk); wrapped.append(l); return l
+        def draw():
+            if not card.winfo_exists(): return
+            for w in body.winfo_children() + foot.winfo_children(): w.destroy()
+            wrapped.clear(); busy, buttons = st["phase"] in ("fix", "check"), []
+            if st["phase"] == "gone":
+                label(body, "✓ O aviso sumiu", C["ok"], 12, True, pady=(4, 4))
+                label(body, "O aparelho voltou a responder." if st.get("auto") else "Se você acabou de desligar um aparelho ou o hub, é ele que está com problema. Tente ligar direto no PC, em outra porta ou com outro cabo.", C["dim"])
+                buttons = [("Entendi", "go", close)]
+            else:
+                label(body, "Faça na ordem. Depois de cada passo, clique em Verificar de novo.", C["dim"], 9, pady=(0, 8))
+                for i, (title, text) in enumerate(self.USB_STEPS):
+                    row = tk.Frame(body, bg=bg); row.pack(fill="x", pady=5)
+                    done = i == 0 and st["phase"] != "fix"; color = (C["ok"] if st.get("retry") in ("OK", "REBOOT") else C["warn"]) if done else C["blue"] if i == 0 or st["phase"] != "fix" else C["faint"]
+                    mark = tk.Canvas(row, width=26, height=26, bg=bg, highlightthickness=0); mark.pack(side="left", anchor="n", padx=(0, 12))
+                    mark.create_oval(2, 2, 24, 24, outline=color, width=2); mark.create_text(13, 13, text=("✓" if st.get("retry") in ("OK", "REBOOT") else "!") if done else str(i + 1), fill=color, font=(self.font, 10, "bold"))
+                    col = tk.Frame(row, bg=bg); col.pack(side="left", fill="x", expand=True)
+                    label(col, title, C["text"], 10, True); label(col, {"OK": "Feito, mas o aparelho continua sem responder.", "REBOOT": "Feito, mas o Windows pede para reiniciar o PC antes de seguir."}.get(st.get("retry"), "O Windows não deixou reiniciar por aqui. Siga para o próximo passo.") if done else text, C["dim"], 9)
+                label(body, "Nada ligado no USB? Pode ser peça interna, como câmera ou Bluetooth de notebook. Desligue o PC, tire da tomada por um minuto e ligue de novo.", C["faint"], 9, pady=(10, 0))
+                buttons = [("Verificando…" if st["phase"] == "check" else "Reiniciando a conexão…" if busy else "Verificar de novo", "info", check), ("Ignorar", "ghost", ignore), ("Fechar", "ghost", close)]
+            made = [self.btn(foot, t, k, c, big=True, disabled=busy and c is check) for t, k, c in buttons]
+            for i, b in enumerate(made): b.pack(side="right", padx=(8 if i < len(made) - 1 else 0, 0))
+            if st.get("msg") and not busy and st["phase"] != "gone":
+                m = tk.Label(foot, text=st["msg"], bg=bg, fg=C["warn"], font=(self.font, 9), justify="left", wraplength=round(150 * TEXT_SCALE)); m.pack(side="left")
+            order = made[::-1]   # o Tab dá a volta dentro do cartão
+            for i, b in enumerate(order):
+                b.bind("<Tab>", lambda _e, i=i: (order[(i + 1) % len(order)].focus_set(), "break")[1]); b.bind("<Shift-Tab>", lambda _e, i=i: (order[i - 1].focus_set(), "break")[1]); b.bind("<Escape>", close, add="+")
+            card.bind("<Tab>", lambda _e: (order[-1].focus_set(), "break")[1]); fit(); card.focus_set()   # o anel de foco só aparece para quem usa o Tab
+        def fit(_e=None):
+            if not card.winfo_exists(): return
+            width = max(360, min(round(620 * TEXT_SCALE), host.winfo_width() - 40))
+            for l in wrapped: l.configure(wraplength=width - (120 if l.master is not body else 76))
+            card.update_idletasks(); rest = card.winfo_reqheight() - scroll.canvas.winfo_reqheight()
+            scroll.canvas.configure(height=max(60, min(body.winfo_reqheight(), host.winfo_height() - 40 - rest)))
+            card.place(relx=0.5, rely=0.48, anchor="center", width=width)
+        def after(auto):
+            def done(r, _err):
+                read = bool(r and r.get("ok"))
+                if auto: st["retry"] = (r or {}).get("retry")
+                if read: self.devices_result = r
+                now = same_problem(st["x"], r["items"], SETTINGS.get("ignored_devices") or []) if read else st["x"]
+                if now: st.update(x=now, phase="steps", msg=(None if auto else f"Às {datetime.now():%H:%M:%S}, continua lá.") if read else "O Windows não respondeu. Tente de novo.")
+                else: st.update(phase="gone", auto=auto)
+                draw()
+            return done
+        def check():
+            if st["phase"] != "steps" or self._flag("usbfix"): return
+            st["phase"] = "check"; draw(); self._run_bg("usbfix", "diagnostico", read_problem_devices, after(False))
+        def start():
+            if not card.winfo_exists(): return
+            if self._flag("usbfix"): self.root.after(400, start); return   # a tentativa anterior ainda não acabou
+            self._run_bg("usbfix", "diagnostico", lambda ids=list(x["ids"]): retry_usb(ids), after(True))
+        draw(); self._keep_fit("usb", fit); card.lift(); card.bind("<Escape>", close, add="+"); card.update_idletasks()
+        try: card.grab_set()
+        except tk.TclError: pass   # janela minimizada: abre sem prender
+        start(); return card
 
     # ---------------------------------------------------------------- Defender
     def check_defender(self):
@@ -1074,7 +1168,7 @@ class MaintenancePages:
     def _update_popup(self, st):
         """Aviso de versão nova ao abrir: cartão arredondado com o que mudou e o botão para instalar ali mesmo.
         Verde = instalar (algo bom, que conclui); neutro = deixar para depois."""
-        if self._report_open(): self.root.after(3000, lambda: self._update_popup(st)); return   # não cobre quem está escrevendo um relato
+        if self._card_open(): self.root.after(3000, lambda: self._update_popup(st)); return   # não cobre quem está escrevendo um relato
         old = getattr(self, "_upd_card", None)
         if old is not None:
             try: old.destroy()
@@ -1291,13 +1385,9 @@ class MaintenancePages:
         if not fits: self.page.master.bind("<Configure>", lambda _e: [f() for f in list(fits.values())], add="+")
         fits[key] = fit
 
-    def _report_open(self):
-        card = getattr(self, "_report_card", None)
-        return card if card is not None and card.winfo_exists() else None
-
     def _report_dialog(self):
         """Cartão arredondado como o de novidades, mas preso: enquanto está aberto, o resto do programa não recebe clique."""
-        if self._report_open(): return self._report_card
+        if self._card_open("_report_card"): return self._report_card
         bg, host = C["surface"], self.page.master
         card = Card(host, bg=bg, border=C["blue"], radius=18, pad=24, outer_bg=C["bg"]); self._report_card = card; box = card.content
         logo = tk.Label(box, image=asset_img("logo_64.png") or "", bg=bg); logo.pack(pady=(0, 8))

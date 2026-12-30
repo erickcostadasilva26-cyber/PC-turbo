@@ -347,6 +347,17 @@ def self_test():
                             {"name": "Webcam", "code": 22}, {"name": "Áudio", "code": 0}, {"name": "Rede", "code": "14"}, {"name": None, "code": 99}])
     check("dispositivos: ignora desconectado e sem erro, junta repetidos", lambda: [d["name"] for d in _dev] == ["Dispositivo sem nome", "Placa X", "Rede", "Webcam"]
           and _dev[1]["why"].startswith("O driver não está instalado") and _dev[-1]["kind"] == "disabled")
+    _u = r"USB\VID_0000&PID_0002\5&1&0&"
+    _usb = problem_devices([{"name": "Dispositivo USB Desconhecido (Falha)", "code": 43, "id": _u + "3"}, {"name": "Dispositivo USB Desconhecido (Falha)", "code": 43, "id": _u + "4"},
+                            {"name": "Interface de áudio", "code": 43, "id": r"USB\VID_1235&PID_8210\SERIE123"}, {"name": "Placa de vídeo", "code": 43, "id": r"PCI\VEN_10DE"}, {"name": "Leitor", "code": 28, "id": r"USB\VID_1234&PID_1\1"}])
+    check("dispositivos: USB que não respondeu não manda procurar driver", lambda: [(d["name"], d["kind"], len(d["ids"])) for d in _usb] == [("Aparelho USB não reconhecido", "usb", 2), ("Interface de áudio", "usb", 1), ("Leitor", "driver", 1), ("Placa de vídeo", "driver", 1)]
+          and all("driver novo" not in d["tip"] for d in _usb if d["kind"] == "usb"))
+    check("dispositivos: a marca de ignorado não guarda número de série e muda com o erro", lambda: "SERIE" not in "".join(k for d in _usb for k in d["keys"]).upper() and device_key("a", 43) != device_key("a", 28) and len({k for d in _usb for k in d["keys"]}) == 5)
+    def _same():
+        new = problem_devices([{"name": "x", "code": 43, "id": _u + "9"}])
+        return same_problem(_usb[0], new) is new[0] and same_problem(_usb[0], new, new[0]["keys"]) is None and same_problem(_usb[1], new) is None and same_problem(_usb[0], []) is None and same_problem(_usb[2], _usb) is _usb[2]
+    check("dispositivos: reconhece o mesmo aparelho em outra porta", _same)
+    check("dispositivos: o conserto do USB só mexe em USB e no que ainda tem erro", lambda: "ConfigManagerErrorCode -ne 0" in USB_RETRY_PS and "'USB\\VID_0000*'" in USB_RETRY_PS and "$env:PCT_DEVS" in USB_RETRY_PS)
     def _sigs():
         """(idade antes, resposta padrão, resposta da Microsoft, idade depois de cada uma) -> resultado."""
         def one(age, codes, after):

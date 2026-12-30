@@ -68,23 +68,62 @@ Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0
   ConvertTo-Json -Compress
 """
 
+# O aparelho nem disse quem é: o Windows põe fabricante 0000. Não existe driver para isso.
+USB_UNKNOWN = "USB\\VID_0000"
+
+def device_key(dev_id, code):
+    """Marca de um aviso ignorado. Só o resumo: o endereço do aparelho pode ter número de série, e as preferências vão no pacote de suporte."""
+    return hashlib.sha256(f"{dev_id}|{code}".encode("utf-8")).hexdigest()[:20]
+
 def problem_devices(rows):
     """Só os dispositivos com defeito de verdade, com a explicação em português e o que fazer."""
-    out, seen = [], set()
+    out, seen = [], {}
     for r in rows:
         try: code = int(r.get("code") or 0)
         except (TypeError, ValueError): continue
         if code == 0 or code in DEVICE_IGNORED: continue
-        name = str(r.get("name") or "").strip() or "Dispositivo sem nome"
-        key = (name, code)
-        if key in seen: continue
-        seen.add(key)
+        name = str(r.get("name") or "").strip() or "Dispositivo sem nome"; dev_id = str(r.get("id") or "").upper()
         why, kind = DEVICE_ERRORS.get(code, (f"O Windows informa o erro {code}.", "driver"))
+        unknown = dev_id.startswith(USB_UNKNOWN)
+        if unknown or (code == 43 and dev_id.startswith("USB\\")): kind = "usb"
+        if unknown: name, why = "Aparelho USB não reconhecido", "Um aparelho ligado no USB não respondeu ao Windows."
+        key = (name, code)
+        if key in seen: seen[key]["keys"].append(device_key(dev_id, code)); seen[key]["ids"].append(dev_id); continue
         tip = {"driver": "Procure um driver novo em Drivers ou reinstale pelo Gerenciador de Dispositivos.",
-               "reboot": "Reinicie o PC.", "disabled": "Se foi de propósito, está tudo certo. Para ligar, use o Gerenciador de Dispositivos."}[kind]
-        out.append({"name": name, "cls": str(r.get("cls") or ""), "code": code, "why": why, "tip": tip, "kind": kind})
-    order = {"driver": 0, "reboot": 1, "disabled": 2}
+               "usb": "Quase sempre é cabo, porta, hub ou o próprio aparelho, não driver.", "reboot": "Reinicie o PC.", "disabled": "Se foi de propósito, está tudo certo. Para ligar, use o Gerenciador de Dispositivos."}[kind]
+        seen[key] = {"name": name, "cls": str(r.get("cls") or ""), "code": code, "why": why, "tip": tip, "kind": kind, "ids": [dev_id], "keys": [device_key(dev_id, code)]}; out.append(seen[key])
+    order = {"usb": 0, "driver": 0, "reboot": 1, "disabled": 2}
     return sorted(out, key=lambda d: (order[d["kind"]], d["name"].lower()))
+
+# Só mexe no que continua com erro: se o aparelho voltou sozinho entre a leitura e o clique, fica como está.
+# Sem identidade, tira da lista e manda o Windows procurar de novo; com identidade, só reinicia.
+USB_RETRY_PS = r"""
+$ok = 0; $bad = 0; $reboot = 0
+foreach ($id in ($env:PCT_DEVS -split "`n")) {
+  $d = Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -eq $id -and $_.ConfigManagerErrorCode -ne 0 }
+  if (-not $d) { continue }
+  if ($id -like 'USB\VID_0000*') { & pnputil.exe /remove-device $id | Out-Null } else { & pnputil.exe /restart-device $id | Out-Null }
+  if ($LASTEXITCODE -eq 3010) { $reboot++ } elseif ($LASTEXITCODE -eq 0) { $ok++ } else { $bad++ }
+}
+if ($ok + $reboot) { & pnputil.exe /scan-devices | Out-Null; Start-Sleep -Seconds 5 }
+if ($bad) { 'FALHOU' } elseif ($reboot) { 'REBOOT' } else { 'OK' }
+"""
+
+def retry_usb(ids):
+    """Reinicia a conexão dos aparelhos USB com erro e lê de novo. O resultado que vale é a leitura."""
+    ids = [i for i in ids if i.startswith("USB\\")]
+    out = ps(USB_RETRY_PS, timeout=90, env={"PCT_DEVS": "\n".join(ids)})[1] if ids and IS_WIN else "FALHOU"
+    last = (str(out or "").split() or ["FALHOU"])[-1]   # Windows antigo (antes do 2004) não tem o comando: conta como falha
+    return dict(read_problem_devices(), retry=last if last in ("OK", "REBOOT") else "FALHOU")
+
+def same_problem(old, items, ignored=()):
+    """O mesmo aviso na leitura nova. Aparelho sem identidade muda de endereço ao trocar de porta: vale outro igual que não esteja ignorado."""
+    for d in items:
+        if set(d["ids"]) & set(old["ids"]): return d
+    if old["ids"][0].startswith(USB_UNKNOWN):
+        for d in items:
+            if d["ids"][0].startswith(USB_UNKNOWN) and not set(d["keys"]) <= set(ignored): return d
+    return None
 
 def read_problem_devices():
     ok, rows = _ps_json_list(DEVICES_PS, timeout=60)
