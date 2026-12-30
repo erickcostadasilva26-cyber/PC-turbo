@@ -227,6 +227,10 @@ BTN_W, BTN_H = 104, 32
 BTN_BIG_H = 40
 FILE_LOCK = threading.RLock()
 
+def no_links(*paths):
+    """False se algum deles já existe e é link ou junção: gravar ali iria parar em outro lugar, com poder de administrador."""
+    return not any(os.path.lexists(p) and _is_link(p) for p in paths)
+
 def ensure_dirs():
     try: os.makedirs(DATA_DIR, exist_ok=True)
     except Exception: pass
@@ -248,6 +252,7 @@ def _rotate_log_if_needed():
 
 def write_log(text):
     ensure_dirs()
+    if not no_links(DATA_DIR, LOG_FILE): return
     if os.path.exists(LOG_FILE): _rotate_log_if_needed()
     try:
         with open(LOG_FILE, "a", encoding="utf-8") as f:
@@ -433,11 +438,12 @@ def _load_json_file(path, default):
     except (OSError,ValueError,TypeError): return default
 
 def _save_json_file(path,data):
-    ensure_dirs(); tmp=path+'.tmp'
+    ensure_dirs(); tmp=f'{path}.{uuid.uuid4().hex}.tmp'   # nome que não dá para adivinhar: ninguém deixa um link esperando
+    if not no_links(os.path.dirname(path)): return False
     try:
         if os.path.normcase(os.path.dirname(path))==os.path.normcase(SECURE_DIR): os.makedirs(SECURE_DIR,exist_ok=True)   # histórico fica fora de DATA_DIR
         with FILE_LOCK:
-            with open(tmp,'w',encoding='utf-8') as f: json.dump(data,f,ensure_ascii=False,indent=1)
+            with open(tmp,'x',encoding='utf-8') as f: json.dump(data,f,ensure_ascii=False,indent=1)
             os.replace(tmp,path)
         return True
     except (OSError,TypeError,ValueError):
@@ -705,6 +711,7 @@ class Journal:
             log(f"{'restaurado  ' if ok else 'falhou      '}energia {e.get('key')}"); return ok
         if kind=='file':
             path=e.get('path'); backup=e.get('backup')
+            if path and not no_links(path,os.path.dirname(path)): log(f"ignorado    {path}: virou um link para outro lugar"); return False
             try:
                 if e.get('existed'):
                     if not backup or not os.path.isfile(backup): return False
@@ -924,9 +931,9 @@ def is_local_path(path):
     return True
 
 class LockedFile:
-    """Arquivo aberto só para leitura que ninguém consegue gravar, renomear, trocar nem apagar enquanto estiver aberto. Pode ser executado."""
+    """Arquivo ou pasta aberto só para leitura, que ninguém consegue gravar, renomear, trocar nem apagar enquanto estiver aberto. O .exe pode ser executado."""
     def __init__(self, path):
-        self.path = path
+        self.path = path; self.file = None
         if not IS_WIN: self.file = open(path, "rb"); return
         import msvcrt
         from ctypes import wintypes as W
@@ -934,15 +941,17 @@ class LockedFile:
         k.CreateFileW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, ctypes.c_void_p, W.DWORD, W.DWORD, ctypes.c_void_p]; k.CreateFileW.restype = ctypes.c_void_p
         k.CloseHandle.argtypes = [ctypes.c_void_p]; k.GetFileInformationByHandleEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, W.DWORD]
         k.GetFinalPathNameByHandleW.argtypes = [ctypes.c_void_p, W.LPWSTR, W.DWORD, W.DWORD]
-        h = k.CreateFileW(path, 0x80000000, 1, None, 3, 0x00200000, None)   # GENERIC_READ, só FILE_SHARE_READ, OPEN_EXISTING, não segue link
+        h = k.CreateFileW(path, 0x80000000, 1, None, 3, 0x02200000, None)   # GENERIC_READ, só FILE_SHARE_READ, OPEN_EXISTING, aceita pasta e não segue link
         if h in (None, ctypes.c_void_p(-1).value): raise ctypes.WinError(ctypes.get_last_error())
         try:
             info = (W.DWORD * 2)()
-            if not k.GetFileInformationByHandleEx(h, 9, info, 8): raise ctypes.WinError(ctypes.get_last_error())   # atributos e tipo de link
+            if not k.GetFileInformationByHandleEx(h, 9, info, 8) and ctypes.get_last_error() not in (1, 50, 87):   # atributos e tipo de link
+                raise ctypes.WinError(ctypes.get_last_error())   # 1, 50 e 87: pendrive em FAT32 ou exFAT, que nem tem link
             if info[0] & 0x400 and info[1] in (0xA000000C, 0xA0000003): raise OSError("o arquivo virou um atalho para outro lugar")
             buf = ctypes.create_unicode_buffer(32768); n = k.GetFinalPathNameByHandleW(h, buf, 32768, 0)
             if 0 < n < 32768: self.path = "\\\\" + buf.value[8:] if buf.value.startswith("\\\\?\\UNC\\") else buf.value.removeprefix("\\\\?\\")   # o endereço de verdade, sem depender de link no caminho
-            self.file = os.fdopen(msvcrt.open_osfhandle(h, os.O_RDONLY), "rb")
+            if info[0] & 0x10: self.close = lambda: k.CloseHandle(h)   # pasta: não vira arquivo do Python
+            else: self.file = os.fdopen(msvcrt.open_osfhandle(h, os.O_RDONLY), "rb")
         except BaseException:
             k.CloseHandle(h); raise
     def sha256(self):

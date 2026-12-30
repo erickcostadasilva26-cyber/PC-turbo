@@ -153,8 +153,10 @@ def list_receipts(folder=None):
 
 def save_receipt(receipt, folder=None):
     folder = folder or RECEIPT_DIR
+    if not no_links(os.path.dirname(folder), folder): raise OSError("a pasta dos recibos virou um link para outro lugar")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"limpeza_{datetime.now():%Y-%m-%d_%H%M%S}.txt")
+    if not no_links(path): raise OSError("o recibo virou um link para outro lugar")
     with open(path, "w", encoding="utf-8") as f: f.write(receipt_text(receipt))
     for old in list_receipts(folder)[RECEIPTS_KEPT:]:
         try: os.remove(old)

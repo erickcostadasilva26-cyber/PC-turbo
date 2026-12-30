@@ -20,6 +20,9 @@ NEW_KEY_PS = ("$r=New-Object System.Security.Cryptography.RSACryptoServiceProvid
 README = ("Esta chave assina as versões novas do PC Turbo. Os programas instalados só se atualizam com ela.\n\n"
           "- Guarde uma cópia desta pasta num pendrive. Se perder, quem já instalou vai ter que baixar o instalador à mão.\n"
           "- Não mande para ninguém e não ponha no GitHub nem na nuvem. Quem tiver a chave pode publicar uma versão falsa.\n")
+README_LOCKED = ("Esta chave assina as versões novas do PC Turbo. Aqui ela está protegida: só abre no seu usuário deste Windows.\n\n"
+                 "- Copiar esta pasta NÃO serve de cópia de segurança. A que vale em outro PC é a chave-privada.xml que está no pendrive.\n"
+                 "- Não mande nenhuma das duas para ninguém e não ponha no GitHub nem na nuvem.\n")
 
 def dpapi(data, protect):
     """Criptografa ou abre bytes com a conta do Windows de quem está usando."""
@@ -45,8 +48,11 @@ def protect_key():
     with open(tmp, "wb") as f: f.write(dpapi(data, True)); f.flush(); os.fsync(f.fileno())
     with open(tmp, "rb") as f: same = dpapi(f.read(), False) == data
     if not same: os.remove(tmp); sys.exit("A chave protegida não conferiu. Nada mudou.")
-    os.replace(tmp, LOCKED_FILE); os.remove(KEY_FILE)
+    os.replace(tmp, LOCKED_FILE); os.remove(KEY_FILE); _readme(README_LOCKED)
     print("Chave protegida: só abre no seu usuário deste PC. A cópia do pendrive continua valendo para outro PC.")
+
+def _readme(text):
+    with open(os.path.join(KEY_DIR, "LEIA-ME.txt"), "w", encoding="utf-8") as f: f.write(text)
 
 def load_key(data):
     """(n, d) da chave privada."""
@@ -60,7 +66,7 @@ def ensure_key():
         os.makedirs(KEY_DIR, exist_ok=True)
         code, out = ps(NEW_KEY_PS, timeout=120, env={"PCT_KEY": KEY_FILE})
         if code != 0 or not os.path.isfile(KEY_FILE): sys.exit(f"Não deu para criar a chave de assinatura: {out}")
-        with open(os.path.join(KEY_DIR, "LEIA-ME.txt"), "w", encoding="utf-8") as f: f.write(README)
+        _readme(README)
         print(f"Chave de assinatura criada em:\n{KEY_DIR}\nCopie essa pasta para um pendrive.")
     n, d = load_key(read_key())
     if not UPDATE_KEY:

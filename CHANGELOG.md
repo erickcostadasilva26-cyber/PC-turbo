@@ -6,6 +6,7 @@
 - A versão nova é conferida de novo antes de abrir. Se alguém mexeu no arquivo, ela não abre.
 - O PC Turbo sem instalar não pode mais ser trocado por outro programa enquanto está aberto.
 - Caminhos de rede vindos do registro não são mais abertos (ícones, Inicialização e Steam).
+- Links deixados por outros programas não desviam mais o que o PC Turbo grava ou apaga.
 
 ## 6.7.2 — dezembro de 2026
 

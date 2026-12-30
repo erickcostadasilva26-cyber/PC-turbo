@@ -659,6 +659,59 @@ def self_test():
     check("atualização: confere o SHA-256 antes e volta o antigo se a troca falhar", _download_swap)
     check("segurança: caminho de rede vindo do registro não é aberto", lambda: not any(is_local_path(x) for x in ("", None, r"\\srv\c$\x.exe", "//srv/c/x.exe", r"\\?\UNC\srv\x.exe", r"\\.\pipe\x", "x.exe", r"C:x.exe"))
           and is_local_path(os.path.abspath(__file__)) and display_icon_path(r"\\srv\x\app.exe,0") == "" and startup_executable(r'"\\srv\x\app.exe" -a') == "" and startup_executable(r"\\srv\x\app.exe -a") == "")
+    def _registry_unc():   # nem encosta no caminho de rede: só perguntar se existe já mandaria a senha
+        from . import inventory as _inv
+        class _NoTouch:
+            def __getattr__(self, n): return getattr(os.path, n)
+            def isfile(self, p): raise AssertionError(p)
+        class _Os:
+            path = _NoTouch()
+            def __getattr__(self, n): return getattr(os, n)
+        keep, _inv.os = _inv.os, _Os()
+        try: return display_icon_path(r"\\srv\x\app.exe,0") == "" and startup_executable(r'"\\srv\x\app.exe" -a') == "" and startup_executable(r"\\srv\x\app.exe -a") == ""
+        finally: _inv.os = keep
+    check("segurança: ícone e Inicialização não encostam em caminho de rede", _registry_unc)
+    def _install_copy():
+        import tempfile as _t
+        from . import updates as _u
+        names = ("running_exe", "INSTALL_DIR", "OLD_INSTALL_DIR", "_RUNNING_LOCK", "_shortcut_ps", "run", "save_settings")
+        with _t.TemporaryDirectory() as td:
+            old = {n: getattr(_u, n) for n in names}; src = os.path.join(td, "PC_Turbo_6.exe"); open(src, "wb").write(b"o que foi aberto")
+            _u.running_exe, _u.INSTALL_DIR, _u.OLD_INSTALL_DIR, _u._RUNNING_LOCK = (lambda: src), os.path.join(td, "inst"), os.path.join(td, "Programs", "PC Turbo"), None
+            _u._shortcut_ps = lambda *a: None; _u.run = lambda *a, **k: (0, ""); _u.save_settings = lambda **k: None
+            try:
+                _u.hold_running_exe(); ok = _u.install_app(False, lambda m: None)[0]
+                same = open(os.path.join(td, "inst", EXE_NAME), "rb").read() == b"o que foi aberto"
+                _u.release_running_exe(); keep = _u.LockedFile
+                def _busy(p): raise OSError("em uso")
+                _u.LockedFile = _busy
+                try: refused = not _u.install_app(False, lambda m: None)[0]   # sem a tranca, não instala
+                finally: _u.LockedFile = keep
+                os.makedirs(_u.OLD_INSTALL_DIR); open(os.path.join(_u.OLD_INSTALL_DIR, EXE_NAME), "w").close()
+                gone = _u.delete_old_install(lambda m: None) and not os.path.exists(_u.OLD_INSTALL_DIR) and os.path.isdir(os.path.join(td, "Programs"))
+                return ok and same and refused and gone
+            finally:
+                _u.release_running_exe()
+                for n, v in old.items(): setattr(_u, n, v)
+    check("instalação: copia o arquivo trancado, recusa sem a tranca e apaga a pasta antiga", _install_copy)
+    def _no_link_writes():
+        import tempfile as _t
+        from . import core as _c, updates as _u
+        with _t.TemporaryDirectory() as td:
+            real, link = os.path.join(td, "real"), os.path.join(td, "link"); os.makedirs(os.path.join(real, "PC Turbo")); victim = os.path.join(real, "PC Turbo", EXE_NAME); open(victim, "w").close()
+            if IS_WIN:
+                import _winapi; _winapi.CreateJunction(real, link)
+            else: os.symlink(real, link)
+            keep = (_c.DATA_DIR, _c.LOG_FILE, _u.OLD_INSTALL_DIR)
+            _c.DATA_DIR, _c.LOG_FILE, _u.OLD_INSTALL_DIR = link, os.path.join(link, "a.log"), os.path.join(link, "PC Turbo")
+            try:
+                saved = _save_json_file(os.path.join(link, "s.json"), {}); _c.write_log("x")
+                deleted = _u.delete_old_install(lambda m: None) if IS_WIN else False
+            finally:
+                _c.DATA_DIR, _c.LOG_FILE, _u.OLD_INSTALL_DIR = keep
+                (os.rmdir if IS_WIN else os.remove)(link)
+            return not saved and not deleted and os.path.isfile(victim) and os.listdir(real) == ["PC Turbo"]
+    check("segurança: não grava nem apaga através de um link", _no_link_writes)
     # Saúde dos discos
     _one = '{"name":"Samsung SSD 980","media":"SSD","bus":"NVMe","size":500107862016,"health":"Healthy","counters":true,"temp":41,"wear":3,"hours":12430,"rerr":0,"werr":0}'
     _many = '[' + _one + ',{"name":"ST1000DM010","media":"HDD","bus":"SATA","size":1000204886016,"health":"Healthy","counters":false,"temp":null,"wear":null,"hours":null,"rerr":null,"werr":null}]'

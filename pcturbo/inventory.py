@@ -87,6 +87,7 @@ def icon_png_for_file(exe):
         os.makedirs(STARTUP_ICON_CACHE, exist_ok=True)
         key = hashlib.sha1((os.path.normcase(exe) + str(os.path.getmtime(exe))).encode("utf-8", "replace")).hexdigest()
         target = os.path.join(STARTUP_ICON_CACHE, "safe2_" + key + ".png")
+        if not no_links(DATA_DIR, STARTUP_ICON_CACHE, target): return ""
         if os.path.isfile(target) and os.path.getsize(target) > 64: return target
         # Não passamos o caminho depois de -Command: o PowerShell pode tratar
         # tokens posteriores como comandos e abrir o aplicativo. Variáveis de

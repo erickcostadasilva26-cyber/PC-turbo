@@ -1218,7 +1218,7 @@ class MaintenancePages:
                 self.update_state = {"state": "error", "error": str(err)}; self.toast(f"A atualização não foi feita: {err}", "err"); return
             write_log(f"atualizado para {st['version']}")
             # Abre ainda trancado, e este só sai depois que a versão nova já abriu e se trancou sozinha.
-            try: relaunch(lock.path)
+            try: relaunch(lock.path, "--after-update --fresh")   # --fresh: abre uma vez só, sem procurar o arquivo de novo
             finally: self.root.withdraw(); self._update_lock = lock; self.root.after(3000, self.root.destroy)
         self._run_bg("upd_apply", "restauracao", work, done)
 

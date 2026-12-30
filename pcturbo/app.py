@@ -2698,10 +2698,8 @@ class App(MaintenancePages):
         self.btn(footer, "Fechar", "ghost", w.destroy, big=True).pack(side="right", padx=12, pady=12)
         self.fade_children(body, 40)
         def work():
-            path = item["value"]
-            m = re.search(r'"([^"]+\.exe)"', path) or re.search(r'(\S+\.exe)', path, re.I)
-            exe = os.path.expandvars(m.group(1)) if m else ""
-            if exe and os.path.exists(exe):
+            exe = startup_executable(item["value"])   # recusa caminho de rede
+            if exe:
                 code, out = ps("(Get-AuthenticodeSignature -LiteralPath $env:PCT_FILE).SignerCertificate.Subject", 30, env={"PCT_FILE": exe})
                 txt = out.strip() if code == 0 and out.strip() else "Arquivo sem assinatura digital reconhecida"
             else:

@@ -693,6 +693,7 @@ def cs2_config(log):
     if not d: return False,"Counter-Strike 2 não foi encontrado."
     cfg_dir=os.path.join(d,"game","csgo","cfg"); target=os.path.join(cfg_dir,"autoexec.cfg")
     try:
+        if not no_links(d,os.path.join(d,"game"),os.path.join(d,"game","csgo"),cfg_dir,target): return False,"A pasta do Counter-Strike 2 tem um link para outro lugar. Por segurança, nada foi gravado."
         os.makedirs(cfg_dir,exist_ok=True); JOURNAL.record_file(target)
         with open(target,"w",encoding="utf-8") as f: f.write(cs2_autoexec_text())
         log(f"arquivo     {target}")

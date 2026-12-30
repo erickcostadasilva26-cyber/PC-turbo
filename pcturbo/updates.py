@@ -188,22 +188,33 @@ def remove_old_install_leftover(log):
     """Pasta antiga de AppData que ficou para trás depois da mudança (até a 6.3.1 o rmdir rodava de dentro dela e falhava)."""
     exe = running_exe()
     if not exe or running_old_install() or not os.path.isfile(os.path.join(OLD_INSTALL_DIR, EXE_NAME)): return False
-    run_hidden_later(f'rmdir /s /q "{OLD_INSTALL_DIR}"', 3); log(f"apagando a pasta antiga {OLD_INSTALL_DIR}")
-    return True
+    return delete_old_install(log)
+
+def delete_old_install(log):
+    """Apaga a pasta antiga. Ela fica onde qualquer programa do usuário mexe: um rmdir de administrador poderia ser desviado por um link
+    para Arquivos de Programas. Por isso as duas pastas ficam trancadas enquanto os arquivos saem, e não entra em subpastas."""
+    locks = []
+    try:
+        for d in (os.path.dirname(OLD_INSTALL_DIR), OLD_INSTALL_DIR): locks.append(LockedFile(d))
+        for e in list(os.scandir(OLD_INSTALL_DIR)):
+            if e.is_file(follow_symlinks=False): os.remove(e.path)
+        locks.pop().close(); os.rmdir(OLD_INSTALL_DIR)   # se virou junção agora, sai só a junção
+        log(f"pasta antiga apagada: {OLD_INSTALL_DIR}"); return True
+    except OSError as ex: log(f"pasta antiga não apagada: {ex}"); return False
+    finally:
+        for x in locks: x.close()
 
 def running_old_install():
     exe = running_exe()
     return bool(exe) and os.path.normcase(os.path.dirname(exe)) == os.path.normcase(OLD_INSTALL_DIR)
 
 def migrate_install(log):
-    """6.3.1: leva a instalação de AppData para Arquivos de Programas (atalhos e Aplicativos passam a apontar para lá)
-    e apaga a pasta antiga depois que o programa fechar. Precisa de administrador. Devolve True se deu certo."""
+    """6.3.1: leva a instalação de AppData para Arquivos de Programas (atalhos e Aplicativos passam a apontar para lá).
+    A pasta antiga sai quando a versão instalada abrir (remove_old_install_leftover). Precisa de administrador. Devolve True se deu certo."""
     if not is_admin(): return False
     ok, msg = install_app(os.path.isfile(os.path.join(desktop_dir(), "PC Turbo.lnk")), log)
     if not ok: log(f"mudança de pasta falhou: {msg}"); return False
     for k in OLD_UNINSTALL_KEYS: run(["reg", "delete", k, "/f"], timeout=30)
-    if IS_WIN:
-        run_hidden_later(f'rmdir /s /q "{OLD_INSTALL_DIR}"', 5)
     log(f"instalação movida para {INSTALL_DIR}")
     return True
 
@@ -232,8 +243,11 @@ def install_app(desktop_shortcut, log):
     os.makedirs(INSTALL_DIR, exist_ok=True)
     dst = os.path.join(INSTALL_DIR, EXE_NAME)
     if os.path.normcase(src) != os.path.normcase(dst):
-        hold_running_exe()   # a cópia sai do arquivo trancado: é o mesmo que está aberto, e não um que alguém pôs no lugar
-        try: shutil.copy2(src, dst)
+        hold_running_exe()   # a cópia sai do arquivo que foi trancado ao abrir, e não do que estiver nesse endereço agora
+        if not _RUNNING_LOCK: return False, "Outro programa está mexendo no PC_Turbo_6.exe. Feche os outros programas, abra o PC Turbo de novo e tente instalar."
+        try:
+            _RUNNING_LOCK.file.seek(0)
+            with open(dst, "wb") as f: shutil.copyfileobj(_RUNNING_LOCK.file, f)
         except OSError as ex: return False, f"Não foi possível copiar o programa: {ex}"
     _shortcut_ps(os.path.join(start_menu_dir(), "PC Turbo.lnk"), dst)
     if desktop_shortcut:
@@ -257,7 +271,8 @@ def uninstall_app(remove_data, log):
             if os.path.isfile(lnk): os.remove(lnk)
         except OSError: pass
     run(["reg", "delete", UNINSTALL_KEY, "/f"], timeout=30)
-    targets = [INSTALL_DIR, OLD_INSTALL_DIR] + ([DATA_DIR, SECURE_DIR] if remove_data else [])
+    if os.path.isdir(OLD_INSTALL_DIR): delete_old_install(log)
+    targets = [INSTALL_DIR] + ([DATA_DIR, SECURE_DIR] if remove_data else [])
     # O .exe em uso não pode ser apagado por ele mesmo: um cmd espera ele fechar e apaga a pasta.
     # Tenta de novo por até 1 minuto, e fecha antes o PC Turbo que tiver ficado aberto (a pessoa já confirmou a desinstalação).
     auto_clean_set("", False)
