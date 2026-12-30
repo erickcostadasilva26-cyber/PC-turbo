@@ -2,6 +2,13 @@
 
 # PC Turbo
 
+<p align="center">
+  <a href="https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/latest"><img src="docs/imagens/baixar.svg" alt="Baixar o PC Turbo (download)" width="340"></a>
+</p>
+
+<p align="center"><b>Para usar:</b> clique no botão e, em <b>Assets</b>, baixe o arquivo <code>PC_Turbo_Setup</code>. O "Source code" e o "Download ZIP" são só o código, para quem programa.<br>
+<sub>To use the app, download <code>PC_Turbo_Setup</code> from Assets. "Source code" and "Download ZIP" are for developers.</sub></p>
+
 [![Tests](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml/badge.svg)](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml)
 
 A Windows 10 and 11 optimizer written in Python with Tkinter. It checks your PC, applies safe tweaks in one click, cleans temporary files, helps with drivers, apps and the network, and records every change so you can undo it later.
@@ -74,7 +81,7 @@ The tests do not change anything in Windows.
 
 ## Building the .exe and the installer
 
-Double-click `Gerar EXE v6.bat`. It runs the tests, then builds `dist_v6\PC_Turbo_6.exe` with [PyInstaller](https://pyinstaller.org), the `atualizacao.json` update manifest, and the installer `dist_v6\PC_Turbo_Setup_<version>.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php). If either tool is missing, the `.bat` installs it for your user account the first time.
+Clone the repository with Git or GitHub Desktop (the ZIP download leaves out the build files), then double-click `Gerar EXE v6.bat`. It runs the tests, then builds `dist_v6\PC_Turbo_6.exe` with [PyInstaller](https://pyinstaller.org), the `atualizacao.json` update manifest, and the installer `dist_v6\PC_Turbo_Setup_<version>.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php). If either tool is missing, the `.bat` installs it for your user account the first time.
 
 ## For contributors
 

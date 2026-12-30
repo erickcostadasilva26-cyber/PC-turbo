@@ -2,3 +2,10 @@
 * text=auto
 # Os .bat precisam do fim de linha do Windows, inclusive no ZIP baixado do GitHub
 *.bat text eol=crlf
+# Fora do ZIP do código (Code > Download ZIP e Source code): só quem gera a versão usa, e confundia quem só quer o programa.
+# Continuam no repositório: quem clona pelo Git ou GitHub Desktop recebe tudo.
+"Gerar EXE v6.bat" export-ignore
+PC_Turbo_v6.spec export-ignore
+installer export-ignore
+icones export-ignore
+tools/gerar_atualizacao.py export-ignore
