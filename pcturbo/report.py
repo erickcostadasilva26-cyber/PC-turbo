@@ -6,6 +6,7 @@ from .tasks import *  # noqa: F401,F403
 from .diagnostics import *  # noqa: F401,F403
 from .maintenance import *  # noqa: F401,F403
 import html as _html
+import unicodedata
 import urllib.request
 import zipfile
 
@@ -139,13 +140,25 @@ def build_support_pack(dest_folder=None, extra_files=()):
 REPORT_KEY = "e6f146f4-e1cf-42cb-ad69-c2610eb2e6c0"
 REPORT_URL = "https://api.web3forms.com/submit"
 REPORT_MAX = 2000
+REPORT_NAME_MAX = 60
 REPO_URL = "https://github.com/erickcostadasilva26-cyber/PC-turbo"
 
-def build_problem_report(text):
-    """Campos do relato. Levanta ValueError com o motivo se faltar algo. Sai só o que a pessoa escreveu e as versões."""
-    text = str(text or "").strip()[:REPORT_MAX]
-    if len(text) < 10: raise ValueError("Conte com um pouco mais de detalhe o que aconteceu.")
-    return {"subject": f"{APP} {VERSION}: problema relatado", "from_name": APP, "Problema": anonymize(text), "Versão": VERSION, "Windows": platform.platform()}
+def _clean_report(text, drop=("Cc", "Cf", "Cs"), keep=""):
+    """Tira caracteres invisíveis e de controle (colados de outros programas), que quebram o envio ou enganam a conferência."""
+    return "".join(c for c in str(text or "") if c in keep or unicodedata.category(c) not in drop)
+
+def report_name(name):
+    """Nome limpo, numa linha só. Levanta ValueError se faltar."""
+    name = " ".join(_clean_report(re.sub(r"\s+", " ", str(name or ""))).split())[:REPORT_NAME_MAX].strip()
+    if sum(c.isalpha() for c in name) < 2: raise ValueError("Escreva seu nome ou um apelido.")
+    return name
+
+def build_problem_report(name, text):
+    """Campos do relato. Levanta ValueError com o motivo se faltar algo. Sai só o que a pessoa escreveu e as versões; o Web3Forms pode registrar o IP."""
+    name = report_name(name)
+    text = _clean_report(str(text or "").replace("\r\n", "\n"), ("Cc", "Cs"), "\n\t").strip()[:REPORT_MAX]
+    if len(text) < 10 or sum(c.isalnum() for c in text) < 5: raise ValueError("Conte com um pouco mais de detalhe o que aconteceu.")
+    return {"subject": f"{APP} {VERSION}: problema relatado", "from_name": APP, "Nome": name, "Problema": anonymize(text), "Versão": VERSION, "Windows": platform.platform()}
 
 def _post_report(url, fields, timeout=25):
     req = urllib.request.Request(url, data=json.dumps(fields).encode("utf-8"), method="POST",
@@ -155,7 +168,7 @@ def _post_report(url, fields, timeout=25):
 def send_problem_report(fields, post=_post_report):
     """True só quando o serviço confirma que recebeu."""
     try: answer = json.loads(post(REPORT_URL, {"access_key": REPORT_KEY, **fields}).decode("utf-8"))
-    except (OSError, ValueError): return False
+    except Exception: return False   # resposta cortada, página de erro, sem internet: qualquer falha é "não enviado", nunca um "Enviando" preso
     return isinstance(answer, dict) and str(answer.get("success")).lower() == "true"
 
 # --------------------------------------------------------------------------

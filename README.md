@@ -49,7 +49,7 @@ It also has search with **Ctrl+K**, keyboard navigation, and support for Windows
 - **Asks first** before anything that deletes, uninstalls or makes deep system changes.
 - **Undo:** every tweak saves the original value, and the Restore screen puts it back. Before bigger changes, it offers to create a Windows restore point.
 - **Uses Windows' own tools:** Windows Update, Microsoft Defender, DISM, SFC and winget. It does not install third-party "boosters".
-- **No account and no telemetry.** It only goes online for what you ask (updates, apps, speed test) and to check for a new version of itself. A problem report is sent only when you press Send (Enviar): it carries only your text and the PC Turbo and Windows versions. [Web3Forms](https://web3forms.com) delivers it.
+- **No account and no telemetry.** It only goes online for what you ask (updates, apps, speed test) and to check for a new version of itself. A problem report is sent only when you press Send (Enviar): it carries the name you type, your text and the PC Turbo and Windows versions. [Web3Forms](https://web3forms.com) delivers it and may record your IP address.
 - **Not everything can be undone:** files deleted by cleanup, uninstalled apps and installed drivers cannot be restored by PC Turbo. That is why it warns you first.
 
 ## Getting started

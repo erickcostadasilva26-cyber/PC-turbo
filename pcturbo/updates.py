@@ -291,7 +291,10 @@ def release_notes(changelog, version, limit=4):
         if s.startswith("**") and s.endswith("**"): keep = s.strip("*").strip().lower() != "projeto"; continue
         if keep and s.startswith(("-", "*")):
             item = s.lstrip("-* ").replace("**", "").replace("`", "")
-            out.append(item if len(item) <= 95 else item[:92].rsplit(" ", 1)[0].rstrip(",;:") + "…")   # curto: cabe em 2 linhas no aviso
+            if len(item) > 95:   # curto: cabe em 2 linhas no aviso. Só as frases inteiras que couberem; "…" se nem a primeira cabe
+                end = item.rfind(". ", 0, 95)
+                item = item[:end + 1] if end > 0 else item[:92].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+            out.append(item)
     return "\n".join(out[:limit])
 
 def update_url():

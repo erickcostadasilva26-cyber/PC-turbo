@@ -1074,6 +1074,7 @@ class MaintenancePages:
     def _update_popup(self, st):
         """Aviso de versão nova ao abrir: cartão arredondado com o que mudou e o botão para instalar ali mesmo.
         Verde = instalar (algo bom, que conclui); neutro = deixar para depois."""
+        if self._report_open(): self.root.after(3000, lambda: self._update_popup(st)); return   # não cobre quem está escrevendo um relato
         old = getattr(self, "_upd_card", None)
         if old is not None:
             try: old.destroy()
@@ -1081,10 +1082,10 @@ class MaintenancePages:
         bg = C["surface"]
         card = Card(self.page.master, bg=bg, border=C["ok"], radius=18, pad=24, outer_bg=C["bg"]); self._upd_card = card
         box = card.content
-        gift = asset_img("presente_64.png")
-        if gift: tk.Label(box, image=gift, bg=bg).pack(pady=(0, 10))
+        logo = asset_img("logo_64.png")
+        if logo: tk.Label(box, image=logo, bg=bg).pack(pady=(0, 10))
         head = tk.Frame(box, bg=bg); head.pack(fill="x")
-        if not gift: self.icon_chip(head, "atualizar", "#123528", C["ok"], size=44).pack(side="left", padx=(0, 14))
+        if not logo: self.icon_chip(head, "atualizar", "#123528", C["ok"], size=44).pack(side="left", padx=(0, 14))
         tt = tk.Frame(head, bg=bg); tt.pack(side="left", fill="x", expand=True)
         tk.Label(tt, text="Versão nova do PC Turbo", bg=bg, fg=C["text"], font=(self.font, 15, "bold")).pack(anchor="w")
         tk.Label(tt, text="Está pronta para instalar, sem perder nada do que você já configurou.", bg=bg, fg=C["dim"], font=(self.font, 9)).pack(anchor="w", pady=(2, 0))
@@ -1284,93 +1285,155 @@ class MaintenancePages:
         if sections: self._whats_new_dialog(sections, "Novidades do PC Turbo", "O que mudou nas últimas versões, da mais nova para a mais antiga.")
         else: self.toast("A lista de novidades não pôde ser aberta.", "warn")
 
+    def _keep_fit(self, key, fit):
+        """Refaz o tamanho do cartão aberto quando a janela muda. Um só bind, para não acumular a cada abertura."""
+        fits = self.__dict__.setdefault("_card_fits", {})
+        if not fits: self.page.master.bind("<Configure>", lambda _e: [f() for f in list(fits.values())], add="+")
+        fits[key] = fit
+
+    def _report_open(self):
+        card = getattr(self, "_report_card", None)
+        return card if card is not None and card.winfo_exists() else None
+
     def _report_dialog(self):
-        bg, hint = C["bg"], "Ex.: cliquei em Limpar e a tela fechou"
-        w = tk.Toplevel(self.root); w.title("Relatar problema"); w.configure(bg=bg); w.transient(self.root)
-        self._fit_dialog(w, round(600 * TEXT_SCALE), round(460 * TEXT_SCALE), 460, 360); self._title_bar_theme(w)
-        footer = tk.Frame(w, bg=C["sidebar"], height=66); self._dock_footer(footer); footer.pack_propagate(False)
-        head = tk.Frame(w, bg=bg); head.pack(fill="x", padx=26, pady=(22, 10))
-        tk.Label(head, text="Relatar problema", bg=bg, fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w")
-        tip = tk.Label(head, text="Conte o que aconteceu. Não escreva senhas nem dados pessoais.", bg=bg, fg=C["dim"], font=(self.font, 10), justify="left")
-        tip.pack(anchor="w", pady=(4, 0)); self.fluid_wrap(tip, head, margin=4)
-        field = dict(bg=C["surface"], fg=C["text"], insertbackground=C["text"], relief="flat", bd=0, highlightthickness=1, highlightbackground=C["border"], highlightcolor=C["blue"], font=(self.font, 11))
-        low = tk.Frame(w, bg=bg); low.pack(side="bottom", fill="x", padx=26, pady=(0, 14))
-        box = tk.Text(w, wrap="word", height=5, padx=12, pady=10, undo=True, **field); box.pack(fill="both", expand=True, padx=26)
-        row = tk.Frame(low, bg=bg); row.pack(fill="x", pady=(6, 0))
-        count = tk.Label(row, text=f"0 de {REPORT_MAX}", bg=bg, fg=C["faint"], font=(self.font, 9)); count.pack(side="right", anchor="n")
-        info = tk.Label(row, text="Vai junto só a versão do PC Turbo e do Windows. A entrega é feita pelo serviço Web3Forms.", bg=bg, fg=C["faint"], font=(self.font, 9), justify="left")
-        info.pack(side="left", fill="x"); self.fluid_wrap(info, row, margin=110)
-        status = tk.Label(footer, text="", bg=C["sidebar"], fg=C["dim"], font=(self.font, 10), justify="left"); state = {"hint": True, "busy": False}
-        def typed(): return "" if state["hint"] else box.get("1.0", "end-1c")
-        def put_hint(_e=None):
-            if not box.get("1.0", "end-1c").strip(): state["hint"] = True; box.delete("1.0", "end"); box.insert("1.0", hint); box.configure(fg=C["faint"])
-        def drop_hint(_e=None):
-            if state["hint"]: state["hint"] = False; box.delete("1.0", "end"); box.configure(fg=C["text"])
+        """Cartão arredondado como o de novidades, mas preso: enquanto está aberto, o resto do programa não recebe clique."""
+        if self._report_open(): return self._report_card
+        bg, host = C["surface"], self.page.master
+        card = Card(host, bg=bg, border=C["blue"], radius=18, pad=24, outer_bg=C["bg"]); self._report_card = card; box = card.content
+        logo = tk.Label(box, image=asset_img("logo_64.png") or "", bg=bg); logo.pack(pady=(0, 8))
+        head = tk.Label(box, text="Relatar problema", bg=bg, fg=C["text"], font=(self.font, 15, "bold")); head.pack(anchor="w")
+        tip = tk.Label(box, text="Conte o que aconteceu. Não escreva senhas nem documentos.", bg=bg, fg=C["dim"], font=(self.font, 9), justify="left"); tip.pack(anchor="w", pady=(2, 10)); self.fluid_wrap(tip, box, margin=4)
+        foot = tk.Frame(box, bg=bg); foot.pack(side="bottom", fill="x", pady=(12, 0))
+        info_row = tk.Frame(box, bg=bg); info_row.pack(side="bottom", fill="x", pady=(6, 0))
+        field = dict(bg=C["bg"], fg=C["text"], insertbackground=C["text"], relief="flat", bd=0, highlightthickness=1, highlightbackground=C["border"], highlightcolor=C["blue"], font=(self.font, 11))
+        saved = getattr(self, "_report_draft", ("", ""))
+        tk.Label(box, text="Seu nome", bg=bg, fg=C["text"], font=(self.font, 10, "bold")).pack(anchor="w", pady=(0, 4))
+        name_var = tk.StringVar(card, value=saved[0]); name_box = tk.Frame(box, bg=C["bg"], highlightthickness=1, highlightbackground=C["border"]); name_box.pack(fill="x")
+        name = tk.Entry(name_box, textvariable=name_var, **{**field, "highlightthickness": 0}); name.pack(fill="x", padx=10, ipady=7)   # o campo do Tk não tem margem interna: a moldura faz esse papel
+        tk.Label(box, text="O que aconteceu", bg=bg, fg=C["text"], font=(self.font, 10, "bold")).pack(anchor="w", pady=(10, 4))
+        text = tk.Text(box, wrap="word", height=3, width=20, padx=10, pady=8, undo=True, **field); text.pack(fill="both", expand=True); text.insert("1.0", saved[1]); text.edit_reset()
+        # O exemplo é um rótulo por cima, não texto da caixa: assim não vai no relato nem volta com Ctrl+Z.
+        hint = tk.Label(text, text="Ex.: cliquei em Limpar e a tela fechou", bg=C["bg"], fg=C["faint"], font=(self.font, 11), cursor="xterm", bd=0, padx=0, pady=0); hint.bind("<Button-1>", lambda _e: text.focus_set())
+        count = tk.Label(info_row, bg=bg, fg=C["faint"], font=(self.font, 9)); count.pack(side="right", anchor="n")
+        info = tk.Label(info_row, text="Vão junto o seu nome e a versão do PC Turbo e do Windows. O serviço de entrega (Web3Forms) pode registrar o seu endereço IP.", bg=bg, fg=C["faint"], font=(self.font, 9), justify="left")
+        info.pack(side="left"); self.fluid_wrap(info, info_row, margin=100)
+        status = tk.Label(foot, text="", bg=bg, fg=C["dim"], font=(self.font, 10), justify="left"); state = {"busy": False, "bad": None}
+        typed = lambda: text.get("1.0", "end-1c")
+        def say(msg, color=C["dim"], bad=None):
+            status.configure(text=msg, fg=color)
+            state["bad"] = bad; paint()
+            if bad is not None: bad.focus_set()
+        def paint(focus=None):
+            """Moldura: amarela no campo com problema, azul no que está em uso."""
+            edge = C["warn"] if state["bad"] is name else C["blue"] if focus is name or (focus is None and card.focus_get() is name) else C["border"]
+            name_box.configure(highlightbackground=edge, highlightcolor=edge)
+            text.configure(**{k: C["warn"] if state["bad"] is text else c for k, c in (("highlightbackground", C["border"]), ("highlightcolor", C["blue"]))})
         def changed(_e=None):
-            n = len(typed())
-            if n > REPORT_MAX: box.delete(f"1.0+{REPORT_MAX}c", "end"); n = REPORT_MAX
-            count.configure(text=f"{n} de {REPORT_MAX}"); say("")
-        def say(text, color=C["dim"]):
-            if not state["busy"]: status.configure(text=text, fg=color)
-        def send():
-            if state["busy"]: return
-            try: fields = build_problem_report(typed())
-            except ValueError as ex: say(str(ex), C["warn"]); return
-            if time.monotonic() - getattr(self, "_report_at", -60) < 60: say("Você acabou de enviar um relato. Espere um minuto.", C["warn"]); return
-            say(""); state["busy"] = True; started = time.monotonic()
+            if not text.edit_modified(): return
+            if len(typed()) > REPORT_MAX: text.delete(f"1.0+{REPORT_MAX}c", "end"); text.edit_reset()   # sem isso o Ctrl+Z traria o excesso de volta, para sempre
+            n = len(typed()); count.configure(text=f"{min(n, REPORT_MAX)} de {REPORT_MAX}"); say("")
+            if n: hint.place_forget()
+            else: hint.place(x=11, y=9, bordermode="outside")
+            text.edit_modified(False)
+        def paste(_e=None):
+            """Cola só o que cabe: um texto enorme inteiro na caixa travava a tela."""
+            try: clip = text.clipboard_get()
+            except tk.TclError: return "break"   # imagem ou nada copiado
+            if text.tag_ranges("sel"): text.delete("sel.first", "sel.last")
+            text.insert("insert", clip[:max(0, REPORT_MAX - len(typed()))].replace("\r\n", "\n").replace("\x00", "")); text.see("insert"); return "break"
+        def name_changed(*_):
+            if len(name_var.get()) > REPORT_NAME_MAX: name_var.set(name_var.get()[:REPORT_NAME_MAX])
+            say("")
+        def close(_e=None):
+            if state["busy"]: return "break"
+            self._report_draft = (name_var.get(), typed()); card.destroy(); return "break"   # reabrir traz de volta o que foi escrito
+        def send(_e=None):
+            if state["busy"]: return "break"
+            try: report_name(name_var.get())
+            except ValueError as ex: say(str(ex), C["warn"], name); return "break"
+            try: fields = build_problem_report(name_var.get(), typed())
+            except ValueError as ex: say(str(ex), C["warn"], text); return "break"
+            if time.monotonic() - getattr(self, "_report_at", -60) < 60: say("Você acabou de enviar um relato. Espere um minuto.", C["warn"]); return "break"
+            say(""); state["busy"] = True; started = time.monotonic(); ended = [False]
             # Cobre a caixa inteira: enquanto envia, não dá para clicar em Enviar de novo nem mexer no texto.
-            veil = tk.Frame(w, bg=C["bg"]); veil.place(x=0, y=0, relwidth=1, relheight=1); veil.lift(); veil.focus_set()
-            pop = tk.Frame(veil, bg=C["surface"], highlightbackground=C["blue"], highlightthickness=1, padx=40, pady=26); pop.place(relx=.5, rely=.5, anchor="center")
-            Spinner(pop, C["surface"], size=32, color=C["blue"]).pack()
-            tk.Label(pop, text="Enviando seu relato…", bg=C["surface"], fg=C["text"], font=(self.font, 13, "bold")).pack(pady=(12, 2))
-            tk.Label(pop, text="Só um instante.", bg=C["surface"], fg=C["dim"], font=(self.font, 10)).pack()
+            veil = tk.Frame(box, bg=bg); veil.place(x=0, y=0, relwidth=1, relheight=1); veil.lift(); veil.focus_set()
+            pop = tk.Frame(veil, bg=bg); pop.place(relx=.5, rely=.5, anchor="center")
+            Spinner(pop, bg, size=32, color=C["blue"]).pack()
+            tk.Label(pop, text="Enviando seu relato…", bg=bg, fg=C["text"], font=(self.font, 13, "bold")).pack(pady=(12, 2))
+            tk.Label(pop, text="Só um instante.", bg=bg, fg=C["dim"], font=(self.font, 10)).pack()
             for seq in ("<Tab>", "<Shift-Tab>"): veil.bind(seq, lambda _e: "break")
             def done(ok):
+                if ended[0]: return   # a resposta e o prazo podem chegar os dois: vale o primeiro
                 left = 0.8 - (time.monotonic() - started)   # o aviso fica tempo de ser lido, em vez de piscar
-                if left > 0: self.root.after(int(left * 1000), lambda: done(ok)); return
-                state["busy"] = False
-                if veil.winfo_exists(): veil.destroy()
+                if left > 0: self.root.after(int(left * 1000) + 1, lambda: done(ok)); return
+                ended[0] = True; state["busy"] = False; alive = card.winfo_exists()
                 if ok:
-                    self._report_at = time.monotonic(); self.toast("Relato enviado. Obrigado por avisar!", "ok")
-                    if w.winfo_exists(): w.destroy()
-                elif w.winfo_exists(): say("Não foi enviado. Confira a internet e tente de novo.", C["risk"]); box.focus_set()   # o texto fica na caixa
-                else: self.toast("O relato não foi enviado. Confira a internet.", "warn")
+                    self._report_at = time.monotonic(); self._report_draft = (fields["Nome"], ""); self.toast("Relato enviado. Obrigado por avisar!", "ok")
+                    if alive: card.destroy()
+                elif alive: veil.destroy(); say("Não foi enviado. Confira a internet e tente de novo.", C["risk"]); text.focus_set()   # o texto fica na caixa
+            self.root.after(45000, lambda: done(False))   # prazo final: o "Enviando" nunca fica preso
             threading.Thread(target=lambda: self.ui(done, send_problem_report(fields)), daemon=True).start()
-        self.btn(footer, "Enviar", "go", send, big=True).pack(side="right", padx=(8, 20), pady=12)
-        def close(_e=None):
-            if not state["busy"]: w.destroy()
-        self.btn(footer, "Cancelar", "ghost", close, big=True).pack(side="right", pady=12); w.protocol("WM_DELETE_WINDOW", close)
-        status.pack(side="left", padx=(26, 8)); self.fluid_wrap(status, footer, margin=300, minimum=120)
-        put_hint(); box.bind("<FocusIn>", drop_hint); box.bind("<FocusOut>", put_hint); box.bind("<KeyRelease>", changed); box.bind("<<Paste>>", lambda _e: w.after_idle(changed))
-        box.bind("<Tab>", lambda _e: (box.tk_focusNext().focus_set(), "break")[1])   # Tab sai da caixa em vez de escrever um espaço
-        w.bind("<Escape>", close); w.grab_set(); box.focus_set()
-        return w
+            return "break"
+        go = self.btn(foot, "Enviar", "go", send, big=True); go.pack(side="right", padx=(8, 0))
+        cancel = self.btn(foot, "Cancelar", "ghost", close, big=True); cancel.pack(side="right")
+        status.pack(side="left"); self.fluid_wrap(status, foot, margin=250, minimum=120)
+        text.bind("<<Modified>>", changed); text.bind("<<Paste>>", paste); name_var.trace_add("write", name_changed); name.bind("<FocusIn>", lambda _e: paint(name), add="+"); name.bind("<FocusOut>", lambda _e: paint(text), add="+"); name.bind("<Return>", lambda _e: (text.focus_set(), "break")[1])
+        order = [name, text, cancel, go]   # o Tab dá a volta dentro do cartão, sem ir para a tela de trás
+        def step(i, d): return lambda _e: (order[(i + d) % 4].focus_set(), "break")[1]
+        for i, w in enumerate(order): w.bind("<Tab>", step(i, 1)); w.bind("<Shift-Tab>", step(i, -1))
+        for w in (card, *order): w.bind("<Escape>", close, add="+")
+        def fit(_e=None):
+            if not card.winfo_exists(): return
+            room = host.winfo_height() - 24
+            if room < 560 * TEXT_SCALE: logo.pack_forget()   # janela baixa: o espaço vai para a caixa de texto
+            elif not logo.winfo_manager(): logo.pack(pady=(0, 8), before=head)
+            card.place(relx=0.5, rely=0.5, anchor="center", width=max(360, min(round(600 * TEXT_SCALE), host.winfo_width() - 40)), height=min(round(620 * TEXT_SCALE), room))
+        text.edit_modified(True); changed(); fit(); self._keep_fit("report", fit); card.lift(); card.update_idletasks()
+        try: card.grab_set()
+        except tk.TclError: pass   # janela minimizada: abre sem prender
+        (text if name_var.get() else name).focus_set()
+        return card
 
     def _whats_new_dialog(self, sections, title=None, intro=None):
-        w = tk.Toplevel(self.root); w.title("Novidades do PC Turbo"); w.configure(bg=C["bg"]); w.transient(self.root)
-        self._fit_dialog(w, 640, 560, 520, 400); self._title_bar_theme(w)
-        tk.Label(w, text=title or f"O que há de novo na versão {VERSION}", bg=C["bg"], fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w", padx=26, pady=(22, 4))
-        tk.Label(w, text=intro or "O PC Turbo foi atualizado. Veja o que mudou:", bg=C["bg"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w", padx=26, pady=(0, 10))
-        scroll = Scrollable(w, C["bg"]); scroll.pack(fill="both", expand=True, padx=(16, 0)); body = scroll.body
-        clean = lambda s: s.replace("**", "").replace("`", "")
-        for ver, lines in sections:
+        """Mesmo cartão arredondado do aviso de versão nova (_update_popup), com a lista rolando dentro."""
+        old = getattr(self, "_news_card", None)
+        if old is not None and old.winfo_exists(): old.destroy()
+        bg, host = C["surface"], self.page.master
+        card = Card(host, bg=bg, border=C["ok"], radius=18, pad=24, outer_bg=C["bg"]); self._news_card = card; box = card.content
+        logo = asset_img("logo_64.png")
+        if logo: tk.Label(box, image=logo, bg=bg).pack(pady=(0, 10))
+        tk.Label(box, text=title or f"O que há de novo na versão {VERSION}", bg=bg, fg=C["text"], font=(self.font, 15, "bold")).pack(anchor="w")
+        sub = tk.Label(box, text=intro or "O PC Turbo foi atualizado. Veja o que mudou:", bg=bg, fg=C["dim"], font=(self.font, 9), justify="left"); sub.pack(anchor="w", pady=(2, 10)); self.fluid_wrap(sub, box, margin=4)
+        foot = tk.Frame(box, bg=bg); foot.pack(side="bottom", fill="x", pady=(16, 0))
+        scroll = Scrollable(box, bg, slim=True); scroll.pack(fill="both", expand=True); body = scroll.body
+        clean = lambda s: s.replace("**", "").replace("`", ""); wrapped = []
+        for i, (ver, lines) in enumerate(sections):
             keep, out = True, []
             for ln in lines:   # "Projeto" é assunto de quem desenvolve (GitHub, testes): não aparece para quem usa
                 st = ln.strip()
                 if st.startswith("**") and st.endswith("**"): keep = clean(st).lower() != "projeto"
-                if keep: out.append(ln)
-            lines = out
-            if len(sections) > 1: tk.Label(body, text=f"Versão {ver}", bg=C["bg"], fg=C["ember"], font=(self.font, 12, "bold")).pack(anchor="w", padx=10, pady=(10, 2))
-            for line in lines:
-                s = line.strip()
-                if s.startswith("**") and s.endswith("**"):
-                    tk.Label(body, text=clean(s), bg=C["bg"], fg=C["text"], font=(self.font, 10, "bold")).pack(anchor="w", padx=10, pady=(10, 2))
+                if keep: out.append(st)
+            if len(sections) > 1:
+                StatusBadge(body, f"Versão {ver}", bg=bg, fill="#123528" if i == 0 else C["raised"], fg=C["ok_hi"] if i == 0 else C["dim"], outline=C["ok"] if i == 0 else C["border"], height=26).pack(anchor="w", pady=(14 if i else 2, 2))
+            for st in out:
+                if st.startswith("**") and st.endswith("**"):
+                    tk.Label(body, text=clean(st), bg=bg, fg=C["text"], font=(self.font, 10, "bold")).pack(anchor="w", pady=(8, 2))
                 else:
-                    row = tk.Frame(body, bg=C["bg"]); row.pack(fill="x", padx=10, pady=2)
-                    tk.Label(row, text="•", bg=C["bg"], fg=C["ember"], font=(self.font, 10, "bold")).pack(side="left", anchor="n", padx=(4, 8))
-                    tk.Label(row, text=clean(s.lstrip("-* ").strip()), bg=C["bg"], fg=C["dim"], font=(self.font, 10), wraplength=540, justify="left").pack(side="left", anchor="w")
-        footer = tk.Frame(w, bg=C["sidebar"], height=64); self._dock_footer(footer); footer.pack_propagate(False)
-        self.btn(footer, "Entendi", "apply", w.destroy, big=True).pack(side="right", padx=20, pady=12)
+                    row = tk.Frame(body, bg=bg); row.pack(fill="x", pady=2)
+                    tk.Label(row, text="•", bg=bg, fg=C["ok"], font=(self.font, 10, "bold")).pack(side="left", anchor="n", padx=(2, 8))
+                    lbl = tk.Label(row, text=clean(st.lstrip("-* ").strip()), bg=bg, fg=C["dim"], font=(self.font, 10), justify="left"); lbl.pack(side="left", anchor="w"); wrapped.append(lbl)
+        close = lambda _e=None: card.destroy()
+        ok = self.btn(foot, "Entendi", "go", close, big=True); ok.pack(side="right")
+        def fit(_e=None):
+            """Altura do conteúdo, até onde a janela deixa: o botão nunca sai da tela."""
+            if not card.winfo_exists(): return
+            width = max(360, min(round(600 * TEXT_SCALE), host.winfo_width() - 40))
+            for lbl in wrapped: lbl.configure(wraplength=width - 100)
+            card.update_idletasks(); rest = card.winfo_reqheight() - scroll.canvas.winfo_reqheight()
+            scroll.canvas.configure(height=max(80, min(body.winfo_reqheight(), host.winfo_height() - 60 - rest, round(400 * TEXT_SCALE))))
+            card.place(relx=0.5, rely=0.48, anchor="center", width=width)
+        fit(); self._keep_fit("news", fit); card.lift(); card.focus_set()
+        for w in (card, ok): w.bind("<Escape>", close, add="+")
 
     def _check_health_alerts(self):
         """Ao abrir, em segundo plano: disco, espaço livre e Defender. O que piorou acende a bolinha da tela certa."""

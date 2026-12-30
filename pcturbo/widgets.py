@@ -979,12 +979,30 @@ class NavItem(tk.Canvas):
             pass
 
 
+class SlimBar(tk.Canvas):
+    """Barra de rolagem fina e arredondada, nas cores do tema (a do Windows ignora as cores e sai branca)."""
+    def __init__(self, parent, bg, command):
+        super().__init__(parent, width=10, bg=bg, highlightthickness=0, bd=0)
+        self.command, self.pos, self.grab = command, (0.0, 1.0), 0.0
+        self.bind("<Configure>", lambda _e: self._draw()); self.bind("<Button-1>", self._press); self.bind("<B1-Motion>", self._drag)
+        self.bind("<Enter>", lambda _e: self._draw(C["dim"])); self.bind("<Leave>", lambda _e: self._draw())
+    def set(self, first, last): self.pos = (float(first), float(last)); self._draw()
+    def _draw(self, color=None):
+        self.delete("all"); h = self.winfo_height(); a, b = self.pos
+        if h > 20: self.create_line(6, 4 + a * (h - 8), 6, max(4 + a * (h - 8) + 12, 4 + b * (h - 8)), width=5, capstyle="round", fill=color or C["faint"])
+    def _press(self, e):
+        at, (a, b) = e.y / max(1, self.winfo_height()), self.pos
+        self.grab = at - a if a <= at <= b else (b - a) / 2   # clique fora do pegador: pula para lá
+        self._drag(e)
+    def _drag(self, e): self.command("moveto", max(0.0, e.y / max(1, self.winfo_height()) - self.grab))
+
 class Scrollable(tk.Frame):
-    def __init__(self, parent, bg):
+    def __init__(self, parent, bg, slim=False):
         super().__init__(parent, bg=bg)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
         slot = tk.Frame(self, bg=bg)   # lugar fixo da barra: quando ela aparecia e sumia mudando a largura, a página podia ficar trocando de altura sem parar e travar
         self.bar = tk.Scrollbar(slot, orient="vertical", command=self.canvas.yview, troughcolor=bg, bg=C["border"], bd=0, highlightthickness=0, activebackground=C["faint"], relief="flat", width=10)
+        if slim: self.bar.destroy(); self.bar = SlimBar(slot, bg, self.canvas.yview)
         self.body = tk.Frame(self.canvas, bg=bg)
         # Largura provisória até a janela abrir: sem ela a página usa a largura do próprio texto, que quebra pela largura da página, e o ajuste não acaba.
         self.window = self.canvas.create_window((0, 0), window=self.body, anchor="nw", width=900)

@@ -1,10 +1,19 @@
 # O que mudou no PC Turbo
 
+## 6.7.1 — dezembro de 2026
+
+**Novidades**
+- O aviso de versão nova mostra o ícone do PC Turbo.
+- As novidades do aviso não são mais cortadas no meio da frase.
+- As janelas de novidades e de Relatar problema têm o mesmo visual arredondado do aviso de versão nova.
+- Relatar problema pede o seu nome e guarda o que você escreveu se a janela for fechada sem querer.
+- Relatar problema avisa que o serviço de entrega pode registrar o endereço IP.
+
 ## 6.7.0 — dezembro de 2026
 
 **Novidades**
 - Tela Sobre: a versão, quem criou e as novidades de cada versão.
-- Relatar problema: escreva o que aconteceu e envie direto pelo programa. Vai junto só a versão do PC Turbo e do Windows.
+- Relatar problema: escreva o que aconteceu e envie direto pelo programa.
 
 ## 6.6.5 — dezembro de 2026
 

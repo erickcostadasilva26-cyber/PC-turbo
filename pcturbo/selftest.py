@@ -108,24 +108,31 @@ def self_test():
     _chl = "# x\n\n## 6.3.0 — x\n\n**Novidades**\n- Aviso de **versão** nova\n- Cores `novas`\n\n**Projeto**\n- testes no GitHub\n\n## 6.2.9 — x\n- velho\n"
     check("atualização: novidades do aviso vêm do CHANGELOG, sem a parte Projeto", lambda: release_notes(_chl, "6.3.0") == "Aviso de versão nova\nCores novas"
           and release_notes(_chl, "9.9.9") == "" and release_notes(_chl, "6.2.9") == "velho")
+    check("atualização: novidade longa termina na frase, não no meio", lambda: release_notes("## 1.0\n- Relatar problema: conte o que houve. " + "Vai junto a versão " * 6, "1.0") == "Relatar problema: conte o que houve."
+          and release_notes("## 1.0\n- " + "palavra " * 20, "1.0").endswith("palavra…"))
     check("menu: cada tela tem o ícone 3D nos dois tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "menu", f"{k}_{n}.png")))
           for k in ("inicio", "painel", "diagnostico", "desempenho", "jogos", "gpu", "rede", "servicos", "inicializacao", "drivers", "programas", "sistema", "limpeza", "restauracao", "sobre") for n in (32, 40)))
-    _rep = lambda t: (lambda: build_problem_report(t))
+    _rep = lambda n, t="a tela fechou sozinha": (lambda: build_problem_report(n, t))
     def _refused(fn):
         try: fn(); return False
         except ValueError: return True
-    check("relato: só vai o texto e as versões, sem o usuário do Windows", lambda: (lambda r: set(r) == {"subject", "from_name", "Problema", "Versão", "Windows"}
-          and os.path.expanduser("~") not in r["Problema"] and len(build_problem_report("x" * 9000)["Problema"]) == REPORT_MAX)(build_problem_report("travou em " + os.path.join(os.path.expanduser("~"), "Downloads"))))
-    check("relato: recusa vazio ou curto demais", lambda: _refused(_rep("")) and _refused(_rep("curto")) and not _refused(_rep("a tela fechou sozinha")))
+    check("relato: só vai o nome, o texto e as versões, sem o usuário do Windows", lambda: (lambda r: set(r) == {"subject", "from_name", "Nome", "Problema", "Versão", "Windows"}
+          and os.path.expanduser("~") not in r["Problema"] and len(build_problem_report("Ana", "x" * 9000)["Problema"]) == REPORT_MAX)(build_problem_report("Ana", "travou em " + os.path.join(os.path.expanduser("~"), "Downloads"))))
+    check("relato: não sai sem nome", lambda: all(_refused(_rep(n)) for n in ("", "   ", None, "\n\t", "\u200b\u200b\u200b", "\u00a0", "...", "123", "a", "\U0001f600\U0001f600"))
+          and [build_problem_report(n, "a tela fechou")["Nome"] for n in ("  Ana   Maria ", "José", "李雷", "Ana\nBcc: x", "A" * 500)] == ["Ana Maria", "José", "李雷", "Ana Bcc: x", "A" * REPORT_NAME_MAX])
+    check("relato: recusa texto vazio, curto ou só com símbolos", lambda: all(_refused(_rep("Ana", t)) for t in ("", None, "curto", " " * 50, "." * 50, "\u200b" * 50, "\x00" * 50)))
+    check("relato: caracteres quebrados não derrubam o envio", lambda: json.dumps(build_problem_report("Ana \ud83d", "linha 1\r\nlinha 2\x00\x07 \ud83d <b>\"aspas\"</b> ção \U0001f600"), ensure_ascii=False).encode("utf-8")
+          and build_problem_report("Ana", "linha 1\r\nlinha 2\x00")["Problema"] == "linha 1\nlinha 2")
     def _no_net(u, f): raise OSError("sem internet")
     check("relato: só diz enviado quando o serviço confirma", lambda: send_problem_report({}, lambda u, f: b'{"success":"true"}') and not send_problem_report({}, lambda u, f: b'{"success":"false"}')
-          and not send_problem_report({}, lambda u, f: b"<html>") and not send_problem_report({}, _no_net))
+          and not send_problem_report({}, _no_net)
+          and not any(send_problem_report({}, lambda u, f, a=a: a) for a in (b"<html>", b"", b"null", b"[]", b"{}", b"\xff\xfe", None, b'{"success":"talvez"}')) and not send_problem_report({}, lambda u, f: 1 / 0))
     check("relato: a chave de envio existe e não é um e-mail", lambda: re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", REPORT_KEY) is not None)
     check("ícones 3D: cada otimização tem o ícone do que ela mexe", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{task_icon(t)}_{n}.png")))
           for t in build_tasks() for n in (34, 36, 40, 46)) and task_icon(next(t for t in build_tasks() if t.id == "xbox")) == "xbox")
     check("gráficos: curva suave passa pelos pontos", lambda: (lambda P: P[0] == (0, 0) and P[-1] == (20, 5) and (10, 10) in P and len(P) == 9)(smooth_points([(0, 0), (10, 10), (20, 5)])))
-    check("3D: logo, medidor, giro, presente e ícones de CPU/RAM existem", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", n))) for n in
-          ("logo3d_40.png", "giro_disco_56.png", "relogio_24.png", "presente_64.png", "cpu_30.png", "ram_30.png")))
+    check("3D: logo, medidor, giro e ícones de CPU/RAM existem", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", n))) for n in
+          ("logo3d_40.png", "giro_disco_56.png", "relogio_24.png", "logo_64.png", "cpu_30.png", "ram_30.png")))
     check("saudação: muda com a hora e mostra a data em português", lambda: (lambda g: g(datetime(2026, 12, 23, 9))[0].startswith("Bom dia") and g(datetime(2026, 12, 23, 15))[0].startswith("Boa tarde")
           and g(datetime(2026, 12, 23, 22))[0].startswith("Boa noite") and g(datetime(2026, 12, 23, 9))[1] == "quarta, 23 de dezembro")(lambda n: App._greeting(type("A", (), {"_user_name": lambda s: "Erick"})(), n)))
     check("avisos: ícones 3D de ok, atenção, erro e informação existem", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_34.png"))) for k in ("check", "aviso", "erro", "info")))

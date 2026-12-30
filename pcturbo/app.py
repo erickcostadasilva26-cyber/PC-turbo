@@ -1050,6 +1050,7 @@ class App(MaintenancePages):
         if it["kind"] == "task" and it["key"] in self.by_id: self.root.after(60, lambda: self.show_details(self.by_id[it["key"]]))
 
     def open_search(self, _e=None):
+        if self._report_open(): return "break"   # não abre por cima de quem está escrevendo um relato
         old = getattr(self, "_search_win", None)
         if old is not None and old.winfo_exists():
             self._search_entry.focus_set(); return "break"
