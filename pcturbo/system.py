@@ -39,12 +39,20 @@ def _protected_dirs():
                   os.path.join(home, "AppData", "Roaming"), DATA_DIR] + e("ProgramData", "LOCALAPPDATA", "APPDATA")
     return system, personal, structural
 
+def _long_path(path):
+    """Expande nome curto 8.3 (PROGRA~1 -> Program Files). Sem isso, C:\\PROGRA~1\\... driblava a lista de pastas protegidas."""
+    if not IS_WIN or not path: return path
+    buf = ctypes.create_unicode_buffer(32768)
+    n = ctypes.windll.kernel32.GetLongPathNameW(str(path), buf, 32768)
+    return buf.value if 0 < n < 32768 else path
+
 def validate_cleanup_path(path):
     """(ok, motivo). Regras de segurança para pastas que o USUÁRIO escolhe limpar."""
     if not isinstance(path, str) or not path.strip(): return False, "Caminho vazio."
     if path.startswith("\\\\") or path.startswith("//"): return False, "Pastas de rede não são permitidas."
     if not os.path.isabs(path): return False, "Use o caminho completo da pasta."
     if not os.path.isdir(path): return False, "A pasta não existe."
+    path = _long_path(path)   # PROGRA~1 -> Program Files antes de comparar com as pastas protegidas
     if os.path.islink(path) or getattr(os.path, "isjunction", lambda _p: False)(path):
         return False, "Atalhos/links simbólicos não são permitidos."
     parts = [x for x in os.path.normpath(path).replace("\\", "/").split("/") if x]
@@ -99,7 +107,7 @@ def sanitize_custom(raw):
         ok, _why = validate_cleanup_path(p); key = _norm(p) if ok else None
         if ok and key not in seen:
             seen.add(key)
-            folders.append({"label": _clean_text(it.get("label"), 60) or os.path.basename(os.path.normpath(p)) or p, "path": os.path.normpath(p)})
+            folders.append({"label": _clean_text(it.get("label"), 60) or os.path.basename(os.path.normpath(p)) or p, "path": _long_path(os.path.normpath(p))})
     out["cleanup_folders"] = folders
     return out
 

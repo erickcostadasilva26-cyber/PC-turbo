@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.7.5 — dezembro de 2026
+
+**Segurança**
+- A limpeza personalizada não pode mais mirar pastas do sistema por um atalho de nome.
+
 ## 6.7.4 — dezembro de 2026
 
 **Segurança**

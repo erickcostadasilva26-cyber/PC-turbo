@@ -726,6 +726,14 @@ def self_test():
             late = os.path.join(td, "_MEI0003"); os.makedirs(late)
             return ok and all("(NW)" in run(["icacls", d], 30)[1] for d in (new, late))   # vale para o que já estava e para o que vem depois
     check("segurança: a pasta onde o .exe se extrai fica fechada", _extract_dir)
+    def _cleanup_8_3():
+        from .system import validate_cleanup_path
+        pf = os.environ.get("ProgramFiles", r"C:\\Program Files")
+        if not (IS_WIN and os.path.isdir(pf) and os.path.isdir(r"C:\\PROGRA~1")): return True   # 8.3 desligado: nada a testar
+        sub = os.path.join(pf, "Common Files")
+        if not os.path.isdir(sub): return True
+        return not validate_cleanup_path(r"C:\\PROGRA~1\\Common Files")[0] and not validate_cleanup_path(r"C:\\progra~1\\Common Files")[0]
+    check("segurança: nome curto 8.3 não dribla a trava de pasta protegida", _cleanup_8_3)
     # Saúde dos discos
     _one = '{"name":"Samsung SSD 980","media":"SSD","bus":"NVMe","size":500107862016,"health":"Healthy","counters":true,"temp":41,"wear":3,"hours":12430,"rerr":0,"werr":0}'
     _many = '[' + _one + ',{"name":"ST1000DM010","media":"HDD","bus":"SATA","size":1000204886016,"health":"Healthy","counters":false,"temp":null,"wear":null,"hours":null,"rerr":null,"werr":null}]'
