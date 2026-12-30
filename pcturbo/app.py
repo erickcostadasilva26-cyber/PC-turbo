@@ -877,7 +877,7 @@ class App(MaintenancePages):
 
     def _show_one_click_review(self, candidates):
         """Mostra o plano do botão principal e só aplica após escolha explícita."""
-        w = tk.Toplevel(self.root); w.title("Revisar otimização"); w.configure(bg=C["bg"]); w.transient(self.root)
+        w = self._dialog("Revisar otimização", bg=C["bg"], border=C["ok"])
         width, height = 720, 700
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
@@ -885,7 +885,7 @@ class App(MaintenancePages):
         body = tk.Frame(w, bg=C["bg"]); body.pack(fill="both", expand=True, padx=26, pady=22)
         tk.Label(body, text="Pronto para acelerar", bg=C["bg"], fg=C["text"], font=(self.font, 18, "bold")).pack(anchor="w")
         tk.Label(body, text="Os ajustes abaixo podem ser desfeitos depois em Restauração. A limpeza de temporários apaga arquivos de vez (não vão para a Lixeira). Desmarque o que não quiser.",
-                 bg=C["bg"], fg=C["dim"], font=(self.font, 10), wraplength=650, justify="left").pack(anchor="w", pady=(6, 14))
+                 bg=C["bg"], fg=C["dim"], font=(self.font, 10), wraplength=600, justify="left").pack(anchor="w", pady=(6, 14))
         vars_ = []
         for task in candidates:
             var = tk.BooleanVar(value=True); vars_.append((task, var))
@@ -946,7 +946,7 @@ class App(MaintenancePages):
             self.toast('A verificação não encontrou ajustes seguros pendentes.','ok')
             self._finish_first_run()
             return
-        w=tk.Toplevel(self.root); w.title('Verificar ajustes'); w.configure(bg=C['bg']); w.transient(self.root)
+        w=self._dialog('Verificar ajustes', bg=C['bg'], border=C['ok'])
         width,height=860,760
         x=self.root.winfo_rootx()+max(0,(self.root.winfo_width()-width)//2)
         y=self.root.winfo_rooty()+max(0,(self.root.winfo_height()-height)//2)
@@ -956,7 +956,7 @@ class App(MaintenancePages):
         applied=sum(1 for task in self.tasks if task.state is True)
         desc=(f'{applied} ajuste(s) já aplicado(s) foram reconhecidos. Marque o que deseja aplicar agora. '
               'As sugestões seguras vêm marcadas; as opções adicionais ficam desmarcadas. Nada muda até você clicar em Continuar.')
-        tk.Label(head,text=desc,bg=C['bg'],fg=C['dim'],font=(self.font,10),wraplength=790,justify='left').pack(anchor='w',pady=(6,0))
+        tk.Label(head,text=desc,bg=C['bg'],fg=C['dim'],font=(self.font,10),wraplength=720,justify='left').pack(anchor='w',pady=(6,0))
         scroll=Scrollable(w,C['bg']); scroll.pack(fill='both',expand=True,padx=16,pady=(0,8))
         choices=[]
         for task in candidates:
@@ -1017,14 +1017,14 @@ class App(MaintenancePages):
         candidates=[self.by_id[i] for i in ids if i in self.by_id and self.by_id[i].state is not True]
         if not candidates:
             self.toast(f'O {label.lower()} já está totalmente aplicado.','ok'); return
-        w=tk.Toplevel(self.root); w.title(label); w.configure(bg=C['bg']); w.transient(self.root)
+        w=self._dialog(label, bg=C['bg'], border=C['ok'])
         width,height=620,520
         x=self.root.winfo_rootx()+max(0,(self.root.winfo_width()-width)//2)
         y=self.root.winfo_rooty()+max(0,(self.root.winfo_height()-height)//2)
         self._fit_dialog(w, width, height, 560, 440); w.grab_set()
         scroll=Scrollable(w,C['bg']); scroll.pack(fill='both',expand=True); body=scroll.body
         tk.Label(body,text=label,bg=C['bg'],fg=C['text'],font=(self.font,18,'bold')).pack(anchor='w',padx=24,pady=(22,4))
-        tk.Label(body,text=desc,bg=C['bg'],fg=C['dim'],font=(self.font,10),wraplength=560,justify='left').pack(anchor='w',padx=24,pady=(0,14))
+        tk.Label(body,text=desc,bg=C['bg'],fg=C['dim'],font=(self.font,10),wraplength=500,justify='left').pack(anchor='w',padx=24,pady=(0,14))
         vars_=[]
         for t in candidates:
             var=tk.BooleanVar(value=True); vars_.append((t,var))
@@ -1592,7 +1592,7 @@ class App(MaintenancePages):
         self._choose_game_goal(games)
 
     def _choose_game_goal(self, games):
-        w = tk.Toplevel(self.root); w.title("Preparar um jogo"); w.configure(bg=C["bg"]); w.transient(self.root); w.grab_set(); w.minsize(520, 360)
+        w = self._dialog("Preparar um jogo", bg=C["bg"], border=C["ok"])
         width, height = 560, 420
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
@@ -2359,6 +2359,13 @@ class App(MaintenancePages):
         after = running_count(svc_running_all())
         if after: save_settings(services_opt={"before": int(before), "after": int(after), "at": datetime.now().strftime("%d/%m às %H:%M")})
 
+    def _close_service_review(self):
+        w = getattr(self, "service_review_window", None)
+        if w:
+            try: w.destroy()
+            except tk.TclError: pass
+        self.service_review_window = None
+
     def verify_services(self):
         """Abre uma janela dedicada para verificar e selecionar serviços."""
         if self.busy:
@@ -2372,11 +2379,8 @@ class App(MaintenancePages):
         except tk.TclError:
             pass
 
-        w = tk.Toplevel(self.root)
+        w = self._dialog("Verificar serviços", bg=C["bg"], border=C["blue"], width=820, height=680)
         self.service_review_window = w
-        w.title("Verificar serviços")
-        w.configure(bg=C["bg"])
-        w.transient(self.root)
         width, height = 820, 680
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
@@ -2455,6 +2459,8 @@ class App(MaintenancePages):
         if not pending:
             StatusBadge(header, "✓ Nenhuma recomendação pendente",
                         bg=C["surface"], fill="#164B35", fg=C["ok_hi"], height=28).pack(anchor="w", pady=(10, 0))
+            foot0 = tk.Frame(outer, bg=C["sidebar"], height=64); self._dock_footer(foot0); foot0.pack_propagate(False)
+            self.btn(foot0, "Fechar", "ghost", self._close_service_review, big=True).pack(side="right", padx=16, pady=10)
             return
 
         tk.Label(header,
@@ -2520,6 +2526,7 @@ class App(MaintenancePages):
                  big=True, pulse=True).pack(side="right", padx=(8, 16), pady=10)
         self.btn(footer, "Limpar", "ghost",
                  lambda: [v.set(False) for _, v in choices]).pack(side="right", padx=8, pady=10)
+        self.btn(footer, "Cancelar", "ghost", self._close_service_review).pack(side="right", padx=8, pady=10)
 
         self.fade_children(scroll.body, 25)
 
@@ -2860,17 +2867,42 @@ class App(MaintenancePages):
                 self.busy=False
         threading.Thread(target=work,daemon=True).start()
 
-    def _detail_shell(self, title):
-        w = tk.Toplevel(self.root)
-        w.title(title); w.configure(bg=C["detail"]); w.transient(self.root)
-        width, height = 760, 640
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2
-        y = self.root.winfo_rooty() + max(10, (self.root.winfo_height() - height) // 2)
-        self._fit_dialog(w, width, height)
-        w.minsize(620, 480); w.grab_set()
-        scroll = Scrollable(w, C["detail"]); scroll.pack(fill="both", expand=True)
+    def _dialog(self, title="", bg=None, border=None, width=720, height=560):
+        """Janela do programa como cartão arredondado sobre a tela, no lugar da janela quadrada do sistema.
+        Devolve o frame de conteúdo e aceita os mesmos comandos de janela que o código já usa (title, geometry, minsize, grab_set...)."""
+        bg = bg or C["bg"]; host = self.page.master
+        card = Card(host, bg=bg, border=border or C["blue"], radius=18, pad=20, outer_bg=C["bg"]); w = card.content
+        want = {"w": width, "h": height}
+        def place(_e=None):
+            if not card.winfo_exists(): return
+            ww = max(360, min(round(want["w"] * TEXT_SCALE), host.winfo_width() - 36))
+            hh = max(220, min(round(want["h"] * TEXT_SCALE), host.winfo_height() - 36))
+            card.place(relx=0.5, rely=0.5, anchor="center", width=ww, height=hh)
+        def geometry(spec=None):
+            m = re.match(r"(\d+)x(\d+)", str(spec or ""))
+            if m: want["w"], want["h"] = int(m.group(1)), int(m.group(2)); place()
+        gone = {"x": False}
+        def destroy_(*a, **k):
+            if gone["x"]: return
+            gone["x"] = True
+            try: card.destroy()
+            except tk.TclError: pass
+        noop = lambda *a, **k: None
+        for name, fn in (("title", noop), ("transient", noop), ("protocol", noop), ("attributes", noop),
+                         ("minsize", noop), ("maxsize", noop), ("resizable", noop), ("iconbitmap", noop),
+                         ("geometry", geometry), ("destroy", destroy_)):
+            setattr(w, name, fn)
+        place(); self._keep_fit("dialog", place); card.lift()
+        try: card.grab_set()
+        except tk.TclError: pass
+        w.bind("<Escape>", lambda _e: destroy_(), add="+")
+        return w
+
+    def _detail_shell(self, title, border=None):
+        w = self._dialog(title, bg=C["detail"], border=border or C["blue"], width=760, height=640)
         footer = tk.Frame(w, bg=C["sidebar"], height=66)
         self._dock_footer(footer); footer.pack_propagate(False)
+        scroll = Scrollable(w, C["detail"], slim=True); scroll.pack(fill="both", expand=True)
         return w, scroll.body, footer
 
     def _sec(self, parent, title, accent=None):
@@ -3020,7 +3052,7 @@ class App(MaintenancePages):
             if label==ONE_CLICK_LABEL: self.ui(self._one_click_finish)
 
     def show_operation_result(self,title,results,before,after,action_id=None):
-        w=tk.Toplevel(self.root); w.title('Resultado da operação'); w.configure(bg=C['bg']); w.transient(self.root)
+        w=self._dialog('Resultado da operação', bg=C['bg'], border=C['blue'], width=820, height=650)
         width,height=820,650; x=self.root.winfo_rootx()+max(0,(self.root.winfo_width()-width)//2); y=self.root.winfo_rooty()+max(0,(self.root.winfo_height()-height)//2)
         self._fit_dialog(w, width, height, 700, 540)
         try:

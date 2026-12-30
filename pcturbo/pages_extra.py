@@ -978,7 +978,7 @@ class MaintenancePages:
 
     def _text_window(self, title, intro, text):
         """Janela só de leitura para listas longas (a rolagem é do próprio Text, que aguenta milhares de linhas)."""
-        w = tk.Toplevel(self.root); w.title(title); w.configure(bg=C["detail"]); w.transient(self.root)
+        w = self._dialog(title, bg=C["detail"], border=C["blue"], width=900, height=640)
         self._fit_dialog(w, 900, 640, 560, 380)
         footer = tk.Frame(w, bg=C["sidebar"], height=66); self._dock_footer(footer); footer.pack_propagate(False)
         self.btn(footer, "Fechar", "ghost", w.destroy, big=True).pack(side="right", padx=16, pady=12)

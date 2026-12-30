@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.7.7 — dezembro de 2026
+
+**Visual**
+- As janelas do programa agora têm bordas arredondadas, como o aviso de atualização.
+
 ## 6.7.6 — dezembro de 2026
 
 **Novidades**
