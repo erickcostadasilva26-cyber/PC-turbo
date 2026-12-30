@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-rem Gera dist_v6\PC_Turbo_6.exe e o instalador dist_v6\PC_Turbo_Setup_VERSAO.exe. Log completo em gerar_exe_log.txt.
+rem Gera dist_v6\PC_Turbo_6.exe e o instalador dist_v6\PC_Turbo_Setup.exe. Log completo em gerar_exe_log.txt.
 set PY=py -3.14
 %PY% --version >nul 2>&1 || set PY=py -3
 rem Chave que assina as atualizacoes: cria na primeira vez e depois so confere. Fica fora do projeto.
@@ -44,8 +44,10 @@ if not defined ISCC (
 if not defined ISCC goto sem_iscc
 for /f "delims=" %%v in ('%PY% -c "import sys; sys.path.insert(0, '.'); from pcturbo.core import VERSION; print(VERSION)"') do set VER=%%v
 echo === instalador %VER% === >> gerar_exe_log.txt
+rem O nome nao muda: o instalador antigo sai antes, para nao passar por novo se este falhar.
+if exist "dist_v6\PC_Turbo_Setup.exe" del "dist_v6\PC_Turbo_Setup.exe"
 "%ISCC%" /Q /DMyAppVersion=%VER% "installer\PC_Turbo_v6.iss" >> gerar_exe_log.txt 2>&1
-if exist "dist_v6\PC_Turbo_Setup_%VER%.exe" ( echo Pronto: dist_v6\PC_Turbo_Setup_%VER%.exe ) else ( echo O instalador falhou. Veja gerar_exe_log.txt )
+if exist "dist_v6\PC_Turbo_Setup.exe" ( echo Pronto: dist_v6\PC_Turbo_Setup.exe, versao %VER% ) else ( echo O instalador falhou. Veja gerar_exe_log.txt )
 goto fim
 
 :sem_iscc

@@ -23,7 +23,9 @@ PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
 OutputDir=..\dist_v6
-OutputBaseFilename=PC_Turbo_Setup_{#MyAppVersion}
+; Nome sem a versao: o botao de baixar da pagina aponta sempre para este arquivo. A versao fica nas propriedades dele.
+OutputBaseFilename=PC_Turbo_Setup
+VersionInfoVersion={#MyAppVersion}
 SetupIconFile=..\assets\pc_turbo.ico
 UninstallDisplayIcon={app}\{#MyAppExe}
 UninstallDisplayName={#MyAppName}

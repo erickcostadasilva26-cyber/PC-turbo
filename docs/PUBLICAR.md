@@ -8,14 +8,14 @@ O PC Turbo instalado procura versão nova sozinho ao abrir. Ele lê o arquivo `a
 2. **Anote o que mudou** no `CHANGELOG.md`, numa seção nova no topo.
 3. **Gere os arquivos:** dê dois cliques em `Gerar EXE v6.bat`. No fim, a pasta `dist_v6` tem:
    - `PC_Turbo_6.exe`: o programa;
-   - `PC_Turbo_Setup_<versão>.exe`: o instalador, para quem ainda não tem;
+   - `PC_Turbo_Setup.exe`: o instalador, para quem ainda não tem;
    - `atualizacao.json`: o arquivo que a atualização automática lê.
 4. **Envie o código:** no GitHub Desktop, escreva um resumo, clique em **Commit to main** e depois em **Push origin**.
 5. **Confira os testes:** no GitHub, na aba **Actions**, espere o teste do seu commit terminar. Com o certinho verde, siga. Com o X vermelho, clique nele para ver qual teste falhou e não publique a versão.
 6. **Crie a versão no GitHub:** no site do repositório, clique em **Releases > Draft a new release**.
    - Em **Choose a tag**, digite `v` + a versão, igual à do `core.py` (por exemplo `v6.2.0`), e clique em **Create new tag**.
    - No título, `PC Turbo 6.2.0`. Na descrição, cole a parte nova do `CHANGELOG.md`.
-   - Arraste os **três arquivos** da pasta `dist_v6`. Os nomes têm que ficar exatamente como estão.
+   - Arraste os **três arquivos** da pasta `dist_v6`. Os nomes têm que ficar exatamente como estão. O botão de baixar da página do projeto aponta para o `PC_Turbo_Setup.exe` da última versão: sem ele, o botão dá erro.
    - Deixe marcado **Set as the latest release** e clique em **Publish release**.
 
 Pronto: quem tem o PC Turbo instalado recebe o aviso "Versão nova disponível" na próxima vez que abrir, e atualiza em **Restauração > PC Turbo neste PC > Atualizar**.
@@ -34,5 +34,5 @@ Desde a 6.6.1, o PC Turbo instalado só aceita uma versão nova se o `atualizaca
 
 - **A tag precisa bater com a versão** do `core.py`: o `atualizacao.json` aponta para `releases/download/v<versão>/PC_Turbo_6.exe`.
 - **Não troque o `.exe` de uma versão já publicada** sem gerar o `atualizacao.json` de novo: o SHA-256 deixa de conferir, e a atualização é recusada (de propósito).
-- **Primeira instalação:** quem ainda não tem o PC Turbo baixa o `PC_Turbo_Setup_<versão>.exe` em Releases. A partir daí, as atualizações chegam sozinhas.
+- **Primeira instalação:** quem ainda não tem o PC Turbo baixa o `PC_Turbo_Setup.exe` em Releases. A partir daí, as atualizações chegam sozinhas.
 - **Aviso do Windows:** o .exe não tem assinatura digital. Na primeira vez, o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações > Executar assim mesmo**.

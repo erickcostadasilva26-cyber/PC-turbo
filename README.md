@@ -3,11 +3,11 @@
 # PC Turbo
 
 <p align="center">
-  <a href="https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/latest"><img src="docs/imagens/baixar.svg" alt="Baixar o PC Turbo (download)" width="340"></a>
+  <a href="https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/latest/download/PC_Turbo_Setup.exe"><img src="docs/imagens/baixar.svg" alt="Baixar o PC Turbo (download)" width="340"></a>
 </p>
 
-<p align="center"><b>Para usar:</b> clique no botão e, em <b>Assets</b>, baixe o arquivo <code>PC_Turbo_Setup</code>. O "Source code" e o "Download ZIP" são só o código, para quem programa.<br>
-<sub>To use the app, download <code>PC_Turbo_Setup</code> from Assets. "Source code" and "Download ZIP" are for developers.</sub></p>
+<p align="center">O download começa na hora. Abra o arquivo e siga a instalação.<br>Se aparecer "O Windows protegeu o computador", clique em <b>Mais informações &gt; Executar assim mesmo</b>.<br>
+<sub>The download starts right away: open the file and follow the installer. If SmartScreen appears, click More info &gt; Run anyway.</sub></p>
 
 [![Tests](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml/badge.svg)](https://github.com/erickcostadasilva26-cyber/PC-turbo/actions/workflows/testes.yml)
 
@@ -53,7 +53,7 @@ It also has search with **Ctrl+K**, keyboard navigation, and support for Windows
 
 ## Getting started
 
-**With the installer** (recommended): go to [Releases](../../releases), download `PC_Turbo_Setup_<version>.exe` and run it. It installs to `Program Files` and asks for administrator permission. After that, new versions arrive on their own.
+**With the installer** (recommended): download [`PC_Turbo_Setup.exe`](https://github.com/erickcostadasilva26-cyber/PC-turbo/releases/latest/download/PC_Turbo_Setup.exe) and run it. It installs to `Program Files` and asks for administrator permission. After that, new versions arrive on their own.
 
 Only download PC Turbo from this repository's Releases page. The `.exe` is not code-signed yet, so Windows SmartScreen may show "Unknown publisher"; click **More info → Run anyway**.
 
@@ -81,7 +81,7 @@ The tests do not change anything in Windows.
 
 ## Building the .exe and the installer
 
-Clone the repository with Git or GitHub Desktop (the ZIP download leaves out the build files), then double-click `Gerar EXE v6.bat`. It runs the tests, then builds `dist_v6\PC_Turbo_6.exe` with [PyInstaller](https://pyinstaller.org), the `atualizacao.json` update manifest, and the installer `dist_v6\PC_Turbo_Setup_<version>.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php). If either tool is missing, the `.bat` installs it for your user account the first time.
+Clone the repository with Git or GitHub Desktop (the ZIP download leaves out the build files), then double-click `Gerar EXE v6.bat`. It runs the tests, then builds `dist_v6\PC_Turbo_6.exe` with [PyInstaller](https://pyinstaller.org), the `atualizacao.json` update manifest, and the installer `dist_v6\PC_Turbo_Setup.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php). If either tool is missing, the `.bat` installs it for your user account the first time.
 
 ## For contributors
 
