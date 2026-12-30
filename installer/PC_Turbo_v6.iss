@@ -46,17 +46,24 @@ Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDesc
 [Files]
 Source: "..\dist_v6\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion
 
+[Dirs]
+; onde o .exe se extrai ao abrir (runtime_tmpdir do PC_Turbo_v6.spec)
+Name: "{commonpf64}\PC Turbo\temp"
+
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: desktopicon
 
 [Run]
+; So programa aberto como administrador grava ali. Vem antes de abrir o PC Turbo pela primeira vez.
+Filename: "{sys}\icacls.exe"; Parameters: """{commonpf64}\PC Turbo\temp"" /setintegritylevel (OI)(CI)H"; Flags: runhidden
 ; shellexec: o programa pede Administrador, e só assim o Windows mostra o pedido de permissão.
 Filename: "{app}\{#MyAppExe}"; Description: "Abrir o PC Turbo agora"; Flags: postinstall nowait skipifsilent shellexec
 
 [UninstallDelete]
 ; versão antiga guardada pela atualização automática
 Type: files; Name: "{app}\{#MyAppExe}.old"
+Type: filesandordirs; Name: "{commonpf64}\PC Turbo\temp"
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

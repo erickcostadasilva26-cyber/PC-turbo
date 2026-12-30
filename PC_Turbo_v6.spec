@@ -29,7 +29,9 @@ exe = EXE(
     strip=False,
     upx=True,
     upx_exclude=[],
-    runtime_tmpdir=None,
+    # Onde o .exe se extrai ao abrir: em Arquivos de Programas, e não no TEMP do usuário (ver close_extract_dir em core.py).
+    # Endereço fixo de propósito: %ProgramFiles% poderia ser trocado nas variáveis de ambiente do usuário.
+    runtime_tmpdir='C:\\Program Files\\PC Turbo\\temp',
     console=False,
     uac_admin=True,   # o Windows pede Administrador ao abrir o .exe (manifesto requireAdministrator)
     disable_windowed_traceback=False,

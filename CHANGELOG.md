@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.7.4 — dezembro de 2026
+
+**Segurança**
+- Os arquivos que o PC Turbo usa ao abrir ficam numa pasta que programas comuns não alteram.
+
 ## 6.7.3 — dezembro de 2026
 
 **Segurança**

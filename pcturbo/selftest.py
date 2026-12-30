@@ -712,6 +712,20 @@ def self_test():
                 (os.rmdir if IS_WIN else os.remove)(link)
             return not saved and not deleted and os.path.isfile(victim) and os.listdir(real) == ["PC Turbo"]
     check("segurança: não grava nem apaga através de um link", _no_link_writes)
+    def _extract_dir():
+        import tempfile as _t
+        from . import core as _c
+        spec = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "PC_Turbo_v6.spec")
+        if os.path.isfile(spec) and f"runtime_tmpdir={EXTRACT_DIR!r}" not in open(spec, encoding="utf-8").read(): return False
+        if not IS_WIN: return True
+        with _t.TemporaryDirectory() as td:
+            old, new, other = (os.path.join(td, n) for n in ("_MEI0001", "_MEI0002", "outra"))
+            for d in (old, new, other): os.makedirs(d)
+            for d in (old, other): os.utime(d, (1, 1))
+            ok = _c.close_extract_dir(td, "M") and sorted(os.listdir(td)) == ["_MEI0002", "outra"]   # M: sem administrador não dá para pôr H
+            late = os.path.join(td, "_MEI0003"); os.makedirs(late)
+            return ok and all("(NW)" in run(["icacls", d], 30)[1] for d in (new, late))   # vale para o que já estava e para o que vem depois
+    check("segurança: a pasta onde o .exe se extrai fica fechada", _extract_dir)
     # Saúde dos discos
     _one = '{"name":"Samsung SSD 980","media":"SSD","bus":"NVMe","size":500107862016,"health":"Healthy","counters":true,"temp":41,"wear":3,"hours":12430,"rerr":0,"werr":0}'
     _many = '[' + _one + ',{"name":"ST1000DM010","media":"HDD","bus":"SATA","size":1000204886016,"health":"Healthy","counters":false,"temp":null,"wear":null,"hours":null,"rerr":null,"werr":null}]'

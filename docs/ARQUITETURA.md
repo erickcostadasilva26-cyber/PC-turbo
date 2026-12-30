@@ -45,6 +45,7 @@ Para quem vai mexer no código. O que mudou em cada versão está no `CHANGELOG.
 
 - **Instalador:** o `Gerar EXE v6.bat` gera `dist_v6\PC_Turbo_Setup.exe` a partir de `installer\PC_Turbo_v6.iss` (Inno Setup). Ele instala na mesma pasta descrita abaixo e registra em Configurações > Aplicativos (`PCTurbo_is1`).
 - **Instalar pelo programa:** o `PC_Turbo_6.exe` aberto de fora da pasta instalada oferece instalar (uma vez). Vai para `%ProgramFiles%\PC Turbo`, cria o atalho no Menu Iniciar e registra em Configurações > Aplicativos (`HKCU\...\Uninstall\PCTurbo`). Não pede administrador.
+- **Pasta de extração:** o `.exe` é um arquivo só e se extrai em `C:\Program Files\PC Turbo\temp` (`runtime_tmpdir` do `.spec`). O instalador e o `close_extract_dir` fecham essa pasta com etiqueta de integridade alta. O endereço é fixo: num Windows sem unidade C: o `.exe` não abre.
 - **Desinstalar:** Configurações > Aplicativos chama `PC_Turbo_6.exe --uninstall`.
 - **Atualizar sozinho:** já ligado: `UPDATE_MANIFEST_URL` em `updates.py` aponta para o `atualizacao.json` da versão mais nova em Releases do GitHub. O `Gerar EXE v6.bat` gera esse arquivo (`tools/gerar_atualizacao.py`); o passo a passo está em `docs/PUBLICAR.md`. O formato do JSON:
   ```json

@@ -58,6 +58,7 @@ def main():
             try: ctypes.windll.user32.MessageBoxW(None, "O PC Turbo precisa ser iniciado como administrador para funcionar corretamente.", APP, 0x30)
             except Exception: pass
             return
+        close_extract_dir()
         protect_journal()   # antes de qualquer uso do histórico de desfazer
         try: ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:

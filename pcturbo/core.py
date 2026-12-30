@@ -37,7 +37,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.7.3"
+VERSION = "6.7.4"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -959,6 +959,24 @@ class LockedFile:
         for block in iter(lambda: self.file.read(1 << 20), b""): h.update(block)
         return h.hexdigest()
     def close(self): self.file.close()
+
+EXTRACT_DIR = r"C:\Program Files\PC Turbo\temp"   # o mesmo runtime_tmpdir do PC_Turbo_v6.spec
+
+def close_extract_dir(path=None, level="H"):
+    """O .exe se extrai em EXTRACT_DIR toda vez que abre, e o PyInstaller dá ao usuário permissão total na pasta de cada abertura:
+    um programa comum poderia pôr uma DLL ali e ganhar administrador. A etiqueta de integridade alta, herdada por tudo que nasce
+    dentro, barra a gravação de quem não foi aberto como administrador. Também apaga o que sobrou de aberturas que travaram."""
+    path = path or EXTRACT_DIR
+    if not IS_WIN or not os.path.isdir(path): return False
+    code, out = run(["icacls", path, "/setintegritylevel", f"(OI)(CI){level}", "/Q"], 60)
+    if code: write_log(f"pasta de extração: não deu para fechar ({code}): {out[:200]}")
+    for name in os.listdir(path):
+        d = os.path.join(path, name)
+        try:
+            if not name.startswith("_MEI") or os.path.normcase(d) == os.path.normcase(getattr(sys, "_MEIPASS", "")) or time.time() - os.path.getmtime(d) < 86400: continue
+            os.rename(d, d + ".velha"); shutil.rmtree(d + ".velha", ignore_errors=True)   # em uso, o Windows recusa renomear
+        except OSError: pass
+    return code == 0
 
 # --------------------------------------------------------------------------
 # Recursos e instância única
