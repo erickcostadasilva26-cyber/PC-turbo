@@ -637,18 +637,28 @@ def self_test():
     def _download_swap():
         import tempfile as _t
         with _t.TemporaryDirectory() as td:
-            try: download_verified({**_man, "sha256": "0" * 64}, td, lambda url, timeout=120: b"novo exe"); return False
+            try: download_verified({**_man, "sha256": "0" * 64}, lambda url, timeout=120: b"novo exe"); return False
             except ValueError: pass
-            if os.listdir(td): return False   # arquivo que não confere nem chega a ser gravado
-            new = download_verified(_man, td, lambda url, timeout=120: b"novo exe")
-            target = os.path.join(td, "PC_Turbo_6.exe"); open(target, "wb").write(b"antigo")
-            swap_exe(new, target)
-            ok = open(target, "rb").read() == b"novo exe" and open(target + ".old", "rb").read() == b"antigo"
+            data = download_verified(_man, lambda url, timeout=120: b"novo exe"); target = os.path.join(td, "PC_Turbo_6.exe"); open(target, "wb").write(b"antigo")
+            lock = install_update(data, _man["sha256"], target); ok = lock.sha256() == _man["sha256"] and open(target + ".old", "rb").read() == b"antigo" and sorted(os.listdir(td)) == ["PC_Turbo_6.exe", "PC_Turbo_6.exe.old"]
+            if IS_WIN:   # enquanto está trancado, ninguém grava, renomeia, troca nem apaga
+                evil = os.path.join(td, "evil.exe"); open(evil, "wb").write(b"mau")
+                for bad in (lambda: open(target, "r+b"), lambda: os.remove(target), lambda: os.rename(target, target + "2"), lambda: os.replace(evil, target)):
+                    try: bad(); return False
+                    except OSError: pass
+            lock.close()
+            def attack(): os.remove(target); open(target, "wb").write(b"mau")
+            open(target, "wb").write(b"antigo")
+            try: install_update(data, _man["sha256"], target, attack); return False
+            except ValueError: pass
+            if open(target, "rb").read() != b"antigo": return False   # trocado no meio: o antigo volta e nada abre
             open(target, "wb").write(b"atual")
             try: swap_exe(os.path.join(td, "nao-existe"), target); return False
             except OSError: pass
             return ok and open(target, "rb").read() == b"atual"   # troca que falha devolve o antigo
     check("atualização: confere o SHA-256 antes e volta o antigo se a troca falhar", _download_swap)
+    check("segurança: caminho de rede vindo do registro não é aberto", lambda: not any(is_local_path(x) for x in ("", None, r"\\srv\c$\x.exe", "//srv/c/x.exe", r"\\?\UNC\srv\x.exe", r"\\.\pipe\x", "x.exe", r"C:x.exe"))
+          and is_local_path(os.path.abspath(__file__)) and display_icon_path(r"\\srv\x\app.exe,0") == "" and startup_executable(r'"\\srv\x\app.exe" -a') == "" and startup_executable(r"\\srv\x\app.exe -a") == "")
     # Saúde dos discos
     _one = '{"name":"Samsung SSD 980","media":"SSD","bus":"NVMe","size":500107862016,"health":"Healthy","counters":true,"temp":41,"wear":3,"hours":12430,"rerr":0,"werr":0}'
     _many = '[' + _one + ',{"name":"ST1000DM010","media":"HDD","bus":"SATA","size":1000204886016,"health":"Healthy","counters":false,"temp":null,"wear":null,"hours":null,"rerr":null,"werr":null}]'

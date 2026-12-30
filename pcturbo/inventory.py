@@ -51,7 +51,8 @@ def startup_executable(command):
     """Extrai o primeiro executável de um comando Run sem executar o programa."""
     text = os.path.expandvars(str(command or "")).strip()
     quoted = re.match(r'"([^"\r\n]+?\.exe)"', text, re.I)
-    if quoted: return quoted.group(1).strip() if os.path.isfile(quoted.group(1).strip()) else ""
+    if quoted: return quoted.group(1).strip() if is_local_path(quoted.group(1).strip()) and os.path.isfile(quoted.group(1).strip()) else ""
+    if not is_local_path(text): return ""
     for m in re.finditer(r"\.exe(?=\s|$)", text, re.I):   # sem aspas o caminho pode ter espaço: C:\\Program Files\\x\\app.exe --opção
         if os.path.isfile(text[:m.end()]): return text[:m.end()]
     return ""
@@ -77,11 +78,11 @@ def display_icon_path(value):
     text = re.sub(r",\s*-?\d+\s*$", "", text).strip().strip('"').strip()   # tira o índice do ícone e as aspas
     text = re.sub(r",\s*-?\d+\s*$", "", text).strip()                      # índice que estava dentro das aspas
     if not re.search(r"\.(exe|ico)$", text, re.I): return ""   # .dll daria o ícone genérico de biblioteca
-    return text if os.path.isfile(text) else ""
+    return text if is_local_path(text) and os.path.isfile(text) else ""
 
 def icon_png_for_file(exe):
     """PNG (cache) do ícone de um .exe, .dll ou .ico, extraído pelo próprio Windows."""
-    if not IS_WIN or not exe: return ""
+    if not IS_WIN or not exe or not is_local_path(exe): return ""
     try:
         os.makedirs(STARTUP_ICON_CACHE, exist_ok=True)
         key = hashlib.sha1((os.path.normcase(exe) + str(os.path.getmtime(exe))).encode("utf-8", "replace")).hexdigest()

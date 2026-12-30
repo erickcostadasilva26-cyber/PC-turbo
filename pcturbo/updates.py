@@ -232,6 +232,7 @@ def install_app(desktop_shortcut, log):
     os.makedirs(INSTALL_DIR, exist_ok=True)
     dst = os.path.join(INSTALL_DIR, EXE_NAME)
     if os.path.normcase(src) != os.path.normcase(dst):
+        hold_running_exe()   # a cópia sai do arquivo trancado: é o mesmo que está aberto, e não um que alguém pôs no lugar
         try: shutil.copy2(src, dst)
         except OSError as ex: return False, f"Não foi possível copiar o programa: {ex}"
     _shortcut_ps(os.path.join(start_menu_dir(), "PC Turbo.lnk"), dst)
@@ -351,14 +352,49 @@ def check_update(fetch=_fetch, key=None):
     if version_tuple(m["version"]) <= version_tuple(VERSION): return {"state": "none", "latest": m["version"]}
     return {"state": "available", **m}
 
-def download_verified(manifest, dest_dir, fetch=_fetch):
-    """Baixa o .exe novo e confere o SHA-256 antes de qualquer troca. Arquivo que não confere é apagado."""
+def download_verified(manifest, fetch=_fetch):
+    """Baixa o .exe novo e confere o SHA-256. Devolve os bytes, ainda na memória: no disco, outro programa poderia trocar."""
     data = fetch(manifest["url"], timeout=120)
     got = hashlib.sha256(data).hexdigest()
     if got != manifest["sha256"]: raise ValueError(f"o arquivo baixado não confere (SHA-256 {got[:12]}…); nada foi trocado")
-    path = os.path.join(dest_dir, f"PC_Turbo_{manifest['version']}.download")
-    with open(path, "wb") as f: f.write(data)
-    return path
+    return data
+
+_RUNNING_LOCK = None
+
+def hold_running_exe():
+    """Fora de Arquivos de Programas, qualquer programa do usuário poderia trocar o nosso .exe enquanto ele está aberto, e a troca
+    ganharia administrador na instalação ou ao reabrir. Aqui o arquivo fica trancado até o PC Turbo fechar."""
+    global _RUNNING_LOCK
+    exe = running_exe()
+    if not exe or running_installed() or _RUNNING_LOCK: return
+    try: _RUNNING_LOCK = LockedFile(exe)
+    except OSError: pass   # sem a tranca funciona como antes
+
+def release_running_exe():
+    global _RUNNING_LOCK
+    if _RUNNING_LOCK: _RUNNING_LOCK.close(); _RUNNING_LOCK = None
+
+def install_update(data, sha, target, tampered=lambda: None):
+    """Grava o .exe novo no lugar do atual e devolve ele TRANCADO, já conferido de novo pela própria tranca: o que foi conferido é o que vai abrir.
+    Se alguém mexeu no meio, o antigo volta e nada é aberto. `tampered` só existe para o teste mexer no arquivo na pior hora."""
+    tmp = f"{target}.{uuid.uuid4().hex}.tmp"   # nome que não dá para adivinhar, e "x" recusa se já existir algo lá
+    try:
+        with open(tmp, "xb") as f: f.write(data); f.flush(); os.fsync(f.fileno())
+        release_running_exe(); swap_exe(tmp, target)
+    except OSError:
+        with contextlib.suppress(OSError): os.remove(tmp)
+        hold_running_exe(); raise
+    tampered()
+    lock = None
+    for _ in range(10):   # o antivírus costuma segurar por um instante um .exe recém-gravado
+        try: lock = LockedFile(target); break
+        except OSError: time.sleep(0.3)
+    if lock and lock.sha256() == sha: return lock
+    if lock: lock.close()
+    try: os.replace(target + ".old", target)
+    except OSError: pass
+    hold_running_exe()
+    raise ValueError("outro programa mexeu no arquivo durante a troca, e nada foi aberto. Passe o antivírus e baixe o PC Turbo de novo pelo site")
 
 def swap_exe(new_file, target):
     """Troca o .exe: o atual vira .old (o Windows deixa renomear um .exe em uso) e o novo entra no lugar.

@@ -26,8 +26,9 @@ Desde a 6.6.1, o PC Turbo instalado só aceita uma versão nova se o `atualizaca
 
 - **Na primeira vez**, o `Gerar EXE v6.bat` cria a chave em `C:\Users\<você>\PC Turbo - chave de atualizacao` e grava a parte pública em `pcturbo/update_key.py`. Envie esse arquivo no commit: ele é público mesmo.
 - **Copie a pasta da chave para um pendrive.** Se ela se perder, quem já instalou não atualiza mais sozinho e precisa baixar o instalador à mão.
+- **Proteja a chave deste PC** depois de ter a cópia no pendrive: `py -3 tools\gerar_atualizacao.py --proteger`. Ela passa a abrir só no seu usuário do Windows neste PC (`chave-privada.protegida`), e a em texto puro sai daqui. A do pendrive continua em texto puro: guarde bem, porque é a única que serve em outro PC.
 - **Nunca** ponha a chave no GitHub, na nuvem ou numa conversa.
-- **PC novo ou formatado:** copie a pasta do pendrive para o mesmo lugar antes de gerar. Sem ela, o `.bat` para e avisa.
+- **PC novo ou formatado:** copie a pasta do pendrive para o mesmo lugar antes de gerar e rode o `--proteger` de novo. Sem ela, o `.bat` para e avisa.
 - **Verificação em duas etapas:** deixe ligada no GitHub, em Settings > Password and authentication.
 
 ## Cuidados

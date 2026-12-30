@@ -37,7 +37,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.7.2"
+VERSION = "6.7.3"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -907,6 +907,49 @@ def save_settings(**kv):
     return ok
 
 SETTINGS=load_settings()
+
+# --------------------------------------------------------------------------
+# Arquivos de fora em que o programa (que é administrador) não pode confiar
+# --------------------------------------------------------------------------
+def is_local_path(path):
+    """True para caminho completo num disco deste PC, sem passar por atalho de pasta. Um valor do registro do usuário pode apontar para
+    a rede (\\\\servidor\\x), e só de olhar o arquivo o Windows mandaria a senha (NTLM) de quem abriu o programa."""
+    text = str(path or "").replace("/", "\\") if IS_WIN else str(path or "")
+    if not IS_WIN: return text.startswith("/") and not text.startswith("//")
+    if not re.match(r"[A-Za-z]:\\", text) or ctypes.windll.kernel32.GetDriveTypeW(text[:3]) in (0, 1, 4): return False   # 4 = unidade de rede
+    at = text[:3]
+    for part in text[3:].split("\\"):   # de cima para baixo: para no primeiro link, sem seguir
+        at = os.path.join(at, part)
+        if os.path.islink(at): return False
+    return True
+
+class LockedFile:
+    """Arquivo aberto só para leitura que ninguém consegue gravar, renomear, trocar nem apagar enquanto estiver aberto. Pode ser executado."""
+    def __init__(self, path):
+        self.path = path
+        if not IS_WIN: self.file = open(path, "rb"); return
+        import msvcrt
+        from ctypes import wintypes as W
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, ctypes.c_void_p, W.DWORD, W.DWORD, ctypes.c_void_p]; k.CreateFileW.restype = ctypes.c_void_p
+        k.CloseHandle.argtypes = [ctypes.c_void_p]; k.GetFileInformationByHandleEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, W.DWORD]
+        k.GetFinalPathNameByHandleW.argtypes = [ctypes.c_void_p, W.LPWSTR, W.DWORD, W.DWORD]
+        h = k.CreateFileW(path, 0x80000000, 1, None, 3, 0x00200000, None)   # GENERIC_READ, só FILE_SHARE_READ, OPEN_EXISTING, não segue link
+        if h in (None, ctypes.c_void_p(-1).value): raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            info = (W.DWORD * 2)()
+            if not k.GetFileInformationByHandleEx(h, 9, info, 8): raise ctypes.WinError(ctypes.get_last_error())   # atributos e tipo de link
+            if info[0] & 0x400 and info[1] in (0xA000000C, 0xA0000003): raise OSError("o arquivo virou um atalho para outro lugar")
+            buf = ctypes.create_unicode_buffer(32768); n = k.GetFinalPathNameByHandleW(h, buf, 32768, 0)
+            if 0 < n < 32768: self.path = "\\\\" + buf.value[8:] if buf.value.startswith("\\\\?\\UNC\\") else buf.value.removeprefix("\\\\?\\")   # o endereço de verdade, sem depender de link no caminho
+            self.file = os.fdopen(msvcrt.open_osfhandle(h, os.O_RDONLY), "rb")
+        except BaseException:
+            k.CloseHandle(h); raise
+    def sha256(self):
+        self.file.seek(0); h = hashlib.sha256()
+        for block in iter(lambda: self.file.read(1 << 20), b""): h.update(block)
+        return h.hexdigest()
+    def close(self): self.file.close()
 
 # --------------------------------------------------------------------------
 # Recursos e instância única

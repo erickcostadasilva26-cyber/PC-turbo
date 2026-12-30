@@ -635,7 +635,7 @@ def network_check():
 def steam_path():
     for path, name in [(r"HKCU\Software\Valve\Steam", "SteamPath"), (r"HKLM\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"), (r"HKLM\SOFTWARE\Valve\Steam", "InstallPath")]:
         ok, v = reg_get(path, name)
-        if ok and v and os.path.isdir(v): return v.replace("/", "\\")
+        if ok and v and is_local_path(v) and os.path.isdir(v): return v.replace("/", "\\")
     return None
 
 def steam_libraries():
@@ -647,7 +647,7 @@ def steam_libraries():
         with open(vdf, "r", encoding="utf-8", errors="replace") as f:
             for m in re.finditer(r'"path"\s+"([^"]+)"', f.read()):
                 p = m.group(1).replace("\\\\", "\\")
-                if os.path.isdir(p): libs.append(p)
+                if is_local_path(p) and os.path.isdir(p): libs.append(p)
     except Exception: pass
     return libs
 

@@ -42,6 +42,7 @@ def install_crash_handlers(root):
 
 def main():
     if "--self-test" in sys.argv: raise SystemExit(self_test())
+    hold_running_exe()
     ensure_dirs()
     if "--uninstall" in sys.argv: return uninstall_flow()   # chamado por Configurações > Aplicativos (pede administrador lá dentro)
     if "--auto-clean" in sys.argv: return auto_clean_run()   # tarefa agendada: limpa sem abrir janela e sem pedir administrador
@@ -65,7 +66,9 @@ def main():
     if reopen_after_update(sys.argv):
         # Versões até a 6.1.1 reabrem a nova herdando a pasta temporária delas, que é apagada enquanto esta abre.
         write_log("aberto pela versão anterior; abrindo de novo do zero")
-        if relaunch(sys.executable, "--after-update --fresh"): return
+        if relaunch(sys.executable, "--after-update --fresh"):
+            if not running_installed(): time.sleep(3)   # segura a tranca até a outra cópia abrir a dela
+            return
     if not acquire_single_instance(wait=15 if "--after-update" in sys.argv else 0):
         try: ctypes.windll.user32.MessageBoxW(None, f"O {APP} já está aberto.", APP, 0x40)
         except Exception: pass

@@ -1209,17 +1209,17 @@ class MaintenancePages:
         if self.busy: self.toast("Aguarde a tarefa atual terminar.", "info"); return
         if confirm and not messagebox.askyesno(APP, f"Atualizar o PC Turbo para a versão {st['version']}?\n\nO arquivo baixado é conferido (SHA-256) antes de trocar. O programa fecha e abre de novo sozinho.", parent=self.root): return
         def work():
-            new = download_verified(st, os.path.dirname(exe))
-            swap_exe(new, exe)
+            lock = install_update(download_verified(st), st["sha256"], exe)
             for key in (UNINSTALL_KEY, UNINSTALL_KEY + "_is1"):   # Configurações > Aplicativos mostra a versão nova
                 if run(["reg", "query", key], timeout=15)[0] == 0: reg_set(key, "DisplayVersion", "sz", st["version"])
-            return True
-        def done(ok, err):
-            if not ok:
+            return lock
+        def done(lock, err):
+            if not lock:
                 self.update_state = {"state": "error", "error": str(err)}; self.toast(f"A atualização não foi feita: {err}", "err"); return
             write_log(f"atualizado para {st['version']}")
-            try: relaunch(exe)
-            finally: self.root.after(300, self.root.destroy)
+            # Abre ainda trancado, e este só sai depois que a versão nova já abriu e se trancou sozinha.
+            try: relaunch(lock.path)
+            finally: self.root.withdraw(); self._update_lock = lock; self.root.after(3000, self.root.destroy)
         self._run_bg("upd_apply", "restauracao", work, done)
 
     def install_self(self):

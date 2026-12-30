@@ -50,7 +50,7 @@ Para quem vai mexer no código. O que mudou em cada versão está no `CHANGELOG.
   ```json
   {"version": "6.2.0", "url": "https://.../PC_Turbo_6.exe", "sha256": "<SHA-256 do .exe>", "notes": "O que mudou", "sig": "<assinatura>"}
   ```
-  `sig` é uma assinatura RSA (PKCS#1 v1.5, SHA-256) dos outros quatro campos, feita com a chave privada de quem publica e conferida com `UPDATE_KEY` (`update_key.py`). O programa só aceita https e assinatura válida, confere o SHA-256 antes de trocar e volta o .exe antigo se a troca falhar.
+  `sig` é uma assinatura RSA (PKCS#1 v1.5, SHA-256) dos outros quatro campos, feita com a chave privada de quem publica e conferida com `UPDATE_KEY` (`update_key.py`). O programa só aceita https e assinatura válida, confere o SHA-256 na memória, grava com nome aleatório, tranca o .exe já trocado (`LockedFile`), confere de novo e abre ainda trancado. Se algo mudou no meio, volta o antigo e não abre nada. Fora de Arquivos de Programas, o .exe fica trancado enquanto o programa está aberto (`hold_running_exe`).
 
 ## Dados do programa
 
