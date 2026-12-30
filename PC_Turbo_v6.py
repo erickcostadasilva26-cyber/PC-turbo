@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# Copyright (C) 2026 Dev99. SPDX-License-Identifier: GPL-3.0-only
 """PC Turbo — ponto de entrada (é este arquivo que o atalho, o .bat e o PyInstaller usam).
 O código fica na pasta pcturbo/; o mapa está em docs/ARQUITETURA.md e o que mudou em CHANGELOG.md."""
 import os, sys
