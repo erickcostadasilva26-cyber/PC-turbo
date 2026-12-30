@@ -236,8 +236,12 @@ def install_driver_update(title, log):
     log(f"driver {title[:80]}: {(out or '').strip()[-300:]}")
     return parse_driver_install(out)
 
+WU_MAX_MB = 20480   # o Windows só informa o tamanho máximo, que em atualização cumulativa chega a 104 GB: acima de 20 GB, não mostra
+
 def read_windows_updates():
     ok, rows = _ps_json_list(WU_SEARCH_PS, timeout=600)
+    for r in rows:
+        if int(r.get("mb") or 0) > WU_MAX_MB: r["mb"] = 0
     items = [{"title": str(r.get("title") or ""), "kb": str(r.get("kb") or ""), "mb": int(r.get("mb") or 0),
               "optional": bool(r.get("optional"))} for r in rows if r.get("title")]
     return {"ok": ok, "items": items}

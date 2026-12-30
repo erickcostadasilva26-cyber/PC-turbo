@@ -170,9 +170,15 @@ def svc_set_start(name, value):
         return True
     return reg_set(key, "Start", "dword", value)
 
-def svc_start(name):
-    """True se o serviço está rodando depois do pedido (1056 = já estava)."""
-    return run(["sc", "start", name], timeout=25)[0] in (0, 1056)
+def svc_start(name, seconds=15):
+    """True se o serviço está rodando depois do pedido (1056 = já estava, mas o Windows também responde isso enquanto ele ainda está parando)."""
+    end = time.time() + seconds
+    while True:
+        code = run(["sc", "start", name], timeout=25)[0]
+        if code != 1056: return code == 0
+        if svc_running(name) not in ("Stop_pending", "Stopped"): return True
+        if time.time() >= end: return False
+        time.sleep(0.5)
 
 def svc_stop_wait(name, seconds=15):
     run(["sc", "stop", name], timeout=25); end = time.time() + seconds
@@ -462,9 +468,14 @@ def power_max(log):
     target_cpu_ac,target_cpu_dc=power_setting_value(cpu_sub,cpu_set,target)
     JOURNAL.record_power_setting(usb_sub,usb_set,target_usb_ac,target_usb_dc,target)
     JOURNAL.record_power_setting(cpu_sub,cpu_set,target_cpu_ac,target_cpu_dc,target)
+    # O Unpark vale só para o plano em que foi aplicado: se já estava ligado, vai junto para o plano novo.
+    park_set="0cc5b647-c1df-4637-891a-dec35c318583"; keep_park=power_setting_value(cpu_sub,park_set,old_scheme)==(100,100)
+    if keep_park: JOURNAL.record_power_setting(cpu_sub,park_set,*power_setting_value(cpu_sub,park_set,target),target)
     code,_=run(["powercfg","/setactive",target])
     if code!=0: return False,"O Windows não conseguiu ativar o plano Desempenho Máximo."
     ok=True
+    if keep_park:
+        for flag in ("/setacvalueindex","/setdcvalueindex"): ok=(run(["powercfg",flag,target,cpu_sub,park_set,"100"])[0]==0) and ok
     for args in (["powercfg","/setacvalueindex",target,usb_sub,usb_set,"0"],["powercfg","/setdcvalueindex",target,usb_sub,usb_set,"0"],["powercfg","/setacvalueindex",target,cpu_sub,cpu_set,"100"],["powercfg","/setdcvalueindex",target,cpu_sub,cpu_set,"100"],["powercfg","/setactive",target]):
         ok=(run(args)[0]==0) and ok
     _,name2=active_scheme()

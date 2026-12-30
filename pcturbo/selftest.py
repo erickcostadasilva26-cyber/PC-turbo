@@ -938,6 +938,47 @@ def self_test():
         _setg("run", original_run)
         _setg("JOURNAL", original_journal)
 
+    # Achados na máquina virtual (6.6.4): serviço religado enquanto ainda parava, Unpark perdido na troca de plano e tamanho absurdo.
+    def _start_after(states, codes):
+        """Liga um serviço que ainda está parando. Devolve (resultado, quantos `sc start` foram feitos)."""
+        st, cd, calls = list(states), list(codes), []
+        old = run, svc_running, time.sleep
+        try:
+            _setg("run", lambda args, **_k: (calls.append(args), (cd.pop(0), ""))[1]); _setg("svc_running", lambda _n: st.pop(0)); time.sleep = lambda _s: None
+            return svc_start("SysMain"), len(calls)
+        finally: _setg("run", old[0]); _setg("svc_running", old[1]); time.sleep = old[2]
+    check("serviço ainda parando: tenta ligar de novo", lambda: _start_after(["Stop_pending", "Stopped"], [1056, 1056, 0]) == (True, 3))
+    check("serviço já rodando não é ligado de novo", lambda: _start_after(["Running"], [1056]) == (True, 1))
+    check("serviço desativado: falha sem insistir", lambda: _start_after([], [1058]) == (False, 1))
+
+    def _unpark_after_power(value):
+        """Unpark no plano antigo e depois "Plano de energia máximo": (valor no plano novo, valor anotado para desfazer)."""
+        cpu, park = "54533251-82be-4824-96c1-47b60b740d00", "0cc5b647-c1df-4637-891a-dec35c318583"
+        plans = {("velho", park): [value, value], (ULTIMATE_GUID, park): [10, 10]}; active = ["velho"]; noted = {}
+        class _J:
+            def record_power(self, *_a): pass
+            def record_power_setting(self, sg, st, ac, dc, scheme): noted[(scheme, st)] = (ac, dc)
+        def fake(args, **_k):
+            if args[1] == "/setactive": active[0] = args[2]
+            if args[1] in ("/setacvalueindex", "/setdcvalueindex"): plans.setdefault((args[2], args[4]), [0, 0])[args[1] == "/setdcvalueindex"] = int(args[5])
+            return 0, ""
+        old = {n: globals()[n] for n in ("run", "active_scheme", "power_setting_value", "_ultimate_target_guid", "JOURNAL")}
+        try:
+            for n, v in (("run", fake), ("active_scheme", lambda: (active[0], active[0])), ("_ultimate_target_guid", lambda: ULTIMATE_GUID), ("JOURNAL", _J()),
+                         ("power_setting_value", lambda _sg, st, scheme="SCHEME_CURRENT": tuple(plans.get((scheme, st), (0, 0))))): _setg(n, v)
+            ok = power_max(lambda _l: None)[0]
+            return ok, plans[(ULTIMATE_GUID, park)], noted.get((ULTIMATE_GUID, park))
+        finally:
+            for n, v in old.items(): _setg(n, v)
+    check("plano de energia máximo leva o Unpark junto e anota como estava", lambda: _unpark_after_power(100) == (True, [100, 100], (10, 10)))
+    check("plano de energia máximo não aplica o Unpark sozinho", lambda: _unpark_after_power(5) == (True, [10, 10], None))
+
+    def _wu_sizes(*mbs):
+        old = _ps_json_list
+        try: _setg("_ps_json_list", lambda *_a, **_k: (True, [{"title": "KB", "mb": m} for m in mbs])); return [i["mb"] for i in read_windows_updates()["items"]]
+        finally: _setg("_ps_json_list", old)
+    check("Windows Update: tamanho impossível não aparece", lambda: _wu_sizes(106798, 700, None) == [0, 700, 0])
+
     # Teste de rollback de arquivo em diretório temporário.
     import tempfile as _tmp
     old_journal_file=_core.JOURNAL_FILE

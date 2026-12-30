@@ -1,5 +1,12 @@
 # O que mudou no PC Turbo
 
+## 6.6.4 — dezembro de 2026
+
+**Correções**
+- Serviços: desfazer logo depois de desligar deixava o serviço (o SysMain, por exemplo) parado até reiniciar. Agora o programa espera ele terminar de parar e liga de novo.
+- "Plano de energia máximo" leva junto o "Desafogar núcleos da CPU" que já estava aplicado. Antes ele voltava a aparecer como não aplicado.
+- Windows Update: não mostra mais tamanhos impossíveis, como 104 GB.
+
 ## 6.6.3 — dezembro de 2026
 
 **Novidades**
