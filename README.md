@@ -99,6 +99,6 @@ PC Turbo changes real Windows settings. Most changes can be undone, but you use 
 
 ## License
 
-Copyright (C) 2026 Dev99. PC Turbo is free software under the [GNU General Public License v3.0](LICENSE): you can use, study, change and share it, but if you distribute a modified version you must release its source code under the same license.
+Copyright (C) 2026 Erick_cs. PC Turbo is free software under the [GNU General Public License v3.0](LICENSE): you can use, study, change and share it, but if you distribute a modified version you must release its source code under the same license.
 
 Versions up to 6.6.5 were released under the MIT license.
