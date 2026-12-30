@@ -45,8 +45,16 @@ if not defined ISCC goto sem_iscc
 for /f "delims=" %%v in ('%PY% -c "import sys; sys.path.insert(0, '.'); from pcturbo.core import VERSION; print(VERSION)"') do set VER=%%v
 echo === instalador %VER% === >> gerar_exe_log.txt
 rem O nome nao muda: o instalador antigo sai antes, para nao passar por novo se este falhar.
+rem O antivirus as vezes trava o arquivo no meio e sobra um instalador quebrado: tenta ate 4 vezes e apaga o que nao terminou.
+set TENTA=0
+:instalador
+set /a TENTA+=1
 if exist "dist_v6\PC_Turbo_Setup.exe" del "dist_v6\PC_Turbo_Setup.exe"
 "%ISCC%" /Q /DMyAppVersion=%VER% "installer\PC_Turbo_v6.iss" >> gerar_exe_log.txt 2>&1
+if not errorlevel 1 goto instalador_fim
+if exist "dist_v6\PC_Turbo_Setup.exe" del "dist_v6\PC_Turbo_Setup.exe"
+if %TENTA% LSS 4 ( timeout /t 5 /nobreak >nul & goto instalador )
+:instalador_fim
 if exist "dist_v6\PC_Turbo_Setup.exe" ( echo Pronto: dist_v6\PC_Turbo_Setup.exe, versao %VER% ) else ( echo O instalador falhou. Veja gerar_exe_log.txt )
 goto fim
 
