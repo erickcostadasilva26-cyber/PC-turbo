@@ -320,7 +320,8 @@ class MaintenancePages:
     USB_STEPS = (("Reiniciar a conexão", "O PC Turbo desliga e liga só este aparelho no Windows."),
                  ("Tirar o hub ou a extensão", "Se você usa, desligue do PC e clique em Verificar de novo. O aviso sumiu? O problema é o hub ou algo ligado nele."),
                  ("Achar o aparelho", "Desligue os aparelhos USB, um por vez, verificando de novo a cada um. Quando o aviso sumir, é o último que você tirou."),
-                 ("Trocar a porta e o cabo", "Ligue esse aparelho direto no PC, em outra porta. Se falhar em outro PC também, o defeito é nele."))
+                 ("Trocar a porta e o cabo", "Ligue esse aparelho direto no PC, em outra porta. Se falhar em outro PC também, o defeito é nele."),
+                 ("Procurar driver", "É raro, mas o driver USB da placa-mãe pode ser a causa. O botão abaixo pergunta ao Windows Update."))
 
     def fix_usb(self, x):
         """Aparelho USB que não respondeu: tenta reiniciar a conexão e, se não bastar, mostra o que testar. Não há driver que resolva."""
@@ -329,10 +330,12 @@ class MaintenancePages:
         card = Card(host, bg=bg, border=C["blue"], radius=18, pad=24, outer_bg=C["bg"]); self._usb_card = card; box = card.content
         head = tk.Label(box, text=x["name"], bg=bg, fg=C["text"], font=(self.font, 15, "bold"), justify="left"); head.pack(anchor="w"); self.fluid_wrap(head, box, margin=4)
         foot = tk.Frame(box, bg=bg); foot.pack(side="bottom", fill="x", pady=(14, 0))
+        note = tk.Label(box, text="", bg=bg, fg=C["warn"], font=(self.font, 9), justify="left"); note.pack(side="bottom", anchor="w", pady=(8, 0))
         scroll = Scrollable(box, bg, slim=True); scroll.pack(fill="both", expand=True, pady=(4, 0)); body = scroll.body; wrapped = []
         def close(_e=None):
             card.destroy(); return "break"
         def ignore(): close(); self.ignore_device(st["x"])
+        def drivers(): close(); self.show("drivers")
         def label(parent, text, color, size=10, bold=False, **pk):
             l = tk.Label(parent, text=text, bg=bg, fg=color, font=(self.font, size, "bold") if bold else (self.font, size), justify="left"); l.pack(anchor="w", **pk); wrapped.append(l); return l
         def draw():
@@ -353,11 +356,10 @@ class MaintenancePages:
                     col = tk.Frame(row, bg=bg); col.pack(side="left", fill="x", expand=True)
                     label(col, title, C["text"], 10, True); label(col, {"OK": "Feito, mas o aparelho continua sem responder.", "REBOOT": "Feito, mas o Windows pede para reiniciar o PC antes de seguir."}.get(st.get("retry"), "O Windows não deixou reiniciar por aqui. Siga para o próximo passo.") if done else text, C["dim"], 9)
                 label(body, "Nada ligado no USB? Pode ser peça interna, como câmera ou Bluetooth de notebook. Desligue o PC, tire da tomada por um minuto e ligue de novo.", C["faint"], 9, pady=(10, 0))
-                buttons = [("Verificando…" if st["phase"] == "check" else "Reiniciando a conexão…" if busy else "Verificar de novo", "info", check), ("Ignorar", "ghost", ignore), ("Fechar", "ghost", close)]
+                buttons = [("Verificando…" if st["phase"] == "check" else "Reiniciando a conexão…" if busy else "Verificar de novo", "info", check), ("Procurar driver", "drivers", drivers), ("Ignorar", "ghost", ignore), ("Fechar", "ghost", close)]
             made = [self.btn(foot, t, k, c, big=True, disabled=busy and c is check) for t, k, c in buttons]
             for i, b in enumerate(made): b.pack(side="right", padx=(8 if i < len(made) - 1 else 0, 0))
-            if st.get("msg") and not busy and st["phase"] != "gone":
-                m = tk.Label(foot, text=st["msg"], bg=bg, fg=C["warn"], font=(self.font, 9), justify="left", wraplength=round(150 * TEXT_SCALE)); m.pack(side="left")
+            note.configure(text=st.get("msg") or "" if st["phase"] == "steps" else "")
             order = made[::-1]   # o Tab dá a volta dentro do cartão
             for i, b in enumerate(order):
                 b.bind("<Tab>", lambda _e, i=i: (order[(i + 1) % len(order)].focus_set(), "break")[1]); b.bind("<Shift-Tab>", lambda _e, i=i: (order[i - 1].focus_set(), "break")[1]); b.bind("<Escape>", close, add="+")

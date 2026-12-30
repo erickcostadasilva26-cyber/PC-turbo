@@ -31,6 +31,7 @@ class App(MaintenancePages):
         "caution": ("#3D2F10", "#FFD98A", "#5C4614", C["warn"]),
         "danger": ("#B42332", "#FFFFFF", "#CF3344", C["risk"]),
         "danger_ghost": ("#4A1A22", "#FFB4AE", C["risk"], C["risk"]),   # Remover, Fechar programa: vermelho escuro com borda
+        "drivers": ("#0F4A48", "#FFFFFF", "#157570", "#2DD4BF"),   # leva para Drivers: a cor do ícone dessa tela no menu
         # Terceira ação da mesma linha (ex.: "Gerenciador de Dispositivos" ao lado de "Verificar de novo"): neutra com borda
         # clara. btn() troca sozinho o 2º secundário de uma linha para este, para dois botões iguais não ficarem lado a lado.
         "tertiary": ("#2E2E46", "#FFFFFF", "#6B6B8A", "#6B6B8A"),
@@ -2714,7 +2715,7 @@ class App(MaintenancePages):
         care = [d for d in pend if driver_needs_care(d)]; easy = [d for d in pend if d not in care]; n = len(easy)
         again = ("Pesquisar de novo", "info", self.scan_drivers)
         # Peças com erro que o Diagnóstico achou e o Windows Update não tem como resolver: sem isto a tela dizia "em dia" e a pessoa ficava sem saída.
-        stuck = [x for x in ((getattr(self, "devices_result", None) or {}).get("items") or []) if x["kind"] == "driver" and not self._is_ignored(x) and x["name"] not in {d["name"] for d in pend}] if state == "ok" and not busy else []
+        stuck = [x for x in ((getattr(self, "devices_result", None) or {}).get("items") or []) if x["kind"] in ("driver", "usb") and not self._is_ignored(x) and x["name"] not in {d["name"] for d in pend}] if state == "ok" and not busy else []
         if busy or state is None: self._band("b", "Procurando drivers novos…", "Pergunta ao Windows Update. Pode levar alguns minutos, e dá para usar as outras telas.")
         elif state == "error": self._band("b", "Não deu para concluir a pesquisa", "Confira a internet e tente de novo. O motivo está no Registro.", again)
         elif n: self._band("g", f"{_count(n, 'driver tem', 'drivers têm')} versão nova", "Vem do Windows Update, da Microsoft ou do fabricante da peça.",
@@ -2731,7 +2732,10 @@ class App(MaintenancePages):
         self._lanes([(1, [("g", "Pode atualizar", "Se der problema, use \"Reverter driver\" no Gerenciador de Dispositivos.", [row(d, False) for d in easy]),
                           ("y", "Pense antes", "BIOS e firmware: o PC não pode desligar durante a troca.", [row(d, True) for d in care]),
                           ("y", "Procure no site do fabricante", "O Diagnóstico achou erro nestas peças, e o Windows Update não tem driver para elas.",
-                           [(x["name"], f"{x['why']} Procure o driver no site da marca do PC (notebook) ou da própria peça, pelo modelo. (código {x['code']})", [self._act("Ignorar", "ghost", lambda x=x: self.ignore_device(x))]) for x in stuck])])])
+                           [(x["name"], f"{x['why']} Procure o driver no site da marca do PC (notebook) ou da própria peça, pelo modelo. (código {x['code']})", [self._act("Ignorar", "ghost", lambda x=x: self.ignore_device(x))]) for x in stuck if x["kind"] == "driver"]),
+                          ("y", "Provavelmente não é driver", "O Windows Update não tem driver para estes aparelhos. O mais comum é cabo, porta ou hub.",
+                           [(x["name"], f"{x['why']} Se já testou outro cabo e outra porta, procure o driver USB (chipset) no site da marca do PC ou da placa-mãe. (código {x['code']})",
+                             [self._act("Ignorar", "ghost", lambda x=x: self.ignore_device(x)), self._act("Ver os passos", "info", lambda x=x: (self.show("diagnostico"), self.fix_usb(x)))]) for x in stuck if x["kind"] == "usb"])])])
         hidden = getattr(self, "drivers_hidden", 0) if state == "ok" else 0
         if hidden:
             l = tk.Label(self.page.body, text=f"{_count(hidden, 'pacote do Windows Update ficou', 'pacotes do Windows Update ficaram')} de fora: são mais antigos que o driver já instalado, ou uma versão repetida do mesmo aparelho.",
