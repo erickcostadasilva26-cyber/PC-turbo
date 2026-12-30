@@ -5,8 +5,8 @@
 **Novidades**
 - O aviso de versão nova mostra o ícone do PC Turbo.
 - As novidades do aviso não são mais cortadas no meio da frase.
-- As janelas de novidades e de Relatar problema têm o mesmo visual arredondado do aviso de versão nova.
-- Relatar problema pede o seu nome e guarda o que você escreveu se a janela for fechada sem querer.
+- Novidades e Relatar problema ganharam o mesmo visual arredondado do aviso.
+- Relatar problema pede o seu nome e não perde o texto se a janela for fechada.
 - Relatar problema avisa que o serviço de entrega pode registrar o endereço IP.
 
 ## 6.7.0 — dezembro de 2026

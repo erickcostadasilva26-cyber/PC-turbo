@@ -108,6 +108,10 @@ def self_test():
     _chl = "# x\n\n## 6.3.0 — x\n\n**Novidades**\n- Aviso de **versão** nova\n- Cores `novas`\n\n**Projeto**\n- testes no GitHub\n\n## 6.2.9 — x\n- velho\n"
     check("atualização: novidades do aviso vêm do CHANGELOG, sem a parte Projeto", lambda: release_notes(_chl, "6.3.0") == "Aviso de versão nova\nCores novas"
           and release_notes(_chl, "9.9.9") == "" and release_notes(_chl, "6.2.9") == "velho")
+    def _own_notes():
+        with open(resource_path("CHANGELOG.md"), encoding="utf-8") as fh: n = release_notes(fh.read(), VERSION)
+        return bool(n) and "…" not in n
+    check("atualização: as novidades desta versão cabem no aviso sem corte (até 95 letras cada)", _own_notes)
     check("atualização: novidade longa termina na frase, não no meio", lambda: release_notes("## 1.0\n- Relatar problema: conte o que houve. " + "Vai junto a versão " * 6, "1.0") == "Relatar problema: conte o que houve."
           and release_notes("## 1.0\n- " + "palavra " * 20, "1.0").endswith("palavra…"))
     check("menu: cada tela tem o ícone 3D nos dois tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "menu", f"{k}_{n}.png")))
