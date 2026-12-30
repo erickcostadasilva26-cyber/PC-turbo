@@ -1,5 +1,11 @@
 # O que mudou no PC Turbo
 
+## 6.7.0 — dezembro de 2026
+
+**Novidades**
+- Tela Sobre: a versão, quem criou e as novidades de cada versão.
+- Relatar problema: escreva o que aconteceu e envie direto pelo programa. Vai junto só a versão do PC Turbo e do Windows.
+
 ## 6.6.5 — dezembro de 2026
 
 **Correções**

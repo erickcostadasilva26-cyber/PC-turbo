@@ -109,7 +109,18 @@ def self_test():
     check("atualização: novidades do aviso vêm do CHANGELOG, sem a parte Projeto", lambda: release_notes(_chl, "6.3.0") == "Aviso de versão nova\nCores novas"
           and release_notes(_chl, "9.9.9") == "" and release_notes(_chl, "6.2.9") == "velho")
     check("menu: cada tela tem o ícone 3D nos dois tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "menu", f"{k}_{n}.png")))
-          for k in ("inicio", "painel", "diagnostico", "desempenho", "jogos", "gpu", "rede", "servicos", "inicializacao", "drivers", "programas", "sistema", "limpeza", "restauracao") for n in (32, 40)))
+          for k in ("inicio", "painel", "diagnostico", "desempenho", "jogos", "gpu", "rede", "servicos", "inicializacao", "drivers", "programas", "sistema", "limpeza", "restauracao", "sobre") for n in (32, 40)))
+    _rep = lambda t: (lambda: build_problem_report(t))
+    def _refused(fn):
+        try: fn(); return False
+        except ValueError: return True
+    check("relato: só vai o texto e as versões, sem o usuário do Windows", lambda: (lambda r: set(r) == {"subject", "from_name", "Problema", "Versão", "Windows"}
+          and os.path.expanduser("~") not in r["Problema"] and len(build_problem_report("x" * 9000)["Problema"]) == REPORT_MAX)(build_problem_report("travou em " + os.path.join(os.path.expanduser("~"), "Downloads"))))
+    check("relato: recusa vazio ou curto demais", lambda: _refused(_rep("")) and _refused(_rep("curto")) and not _refused(_rep("a tela fechou sozinha")))
+    def _no_net(u, f): raise OSError("sem internet")
+    check("relato: só diz enviado quando o serviço confirma", lambda: send_problem_report({}, lambda u, f: b'{"success":"true"}') and not send_problem_report({}, lambda u, f: b'{"success":"false"}')
+          and not send_problem_report({}, lambda u, f: b"<html>") and not send_problem_report({}, _no_net))
+    check("relato: a chave de envio existe e não é um e-mail", lambda: re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", REPORT_KEY) is not None)
     check("ícones 3D: cada otimização tem o ícone do que ela mexe", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{task_icon(t)}_{n}.png")))
           for t in build_tasks() for n in (34, 36, 40, 46)) and task_icon(next(t for t in build_tasks() if t.id == "xbox")) == "xbox")
     check("gráficos: curva suave passa pelos pontos", lambda: (lambda P: P[0] == (0, 0) and P[-1] == (20, 5) and (10, 10) in P and len(P) == 9)(smooth_points([(0, 0), (10, 10), (20, 5)])))
@@ -233,7 +244,7 @@ def self_test():
     check("ícones 3D: todo desenho de ícone tem o 3D nos 4 tamanhos", lambda: all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"{k}_{n}.png")))
           for k in ("inicio", "painel", "desempenho", "jogos", "rede", "servicos", "inicializacao", "drivers", "sistema", "limpeza", "restauracao", "disco",
                     "ferramentas", "atualizar", "busca", "ram", "analise", "check", "cpu", "gpu", "wifi", "ethernet", "bluetooth", "audio", "camera",
-                    "mouse", "teclado", "usb", "impressora", "placa", "loja") for n in (34, 36, 40, 46)))
+                    "mouse", "teclado", "usb", "impressora", "placa", "loja", "sobre") for n in (34, 36, 40, 46)))
     check("visual: dois secundários na mesma linha não ficam iguais", lambda: _two_buttons() == ("info", "tertiary"))
     check("visual: cor com significado (verde melhora, azul só olha, amarelo pensa, vermelho é atenção)", lambda: [App.BTN_STYLES[k][3] for k in ("go", "apply", "info", "caution", "danger")]
           == [C["ok"], C["ok"], C["blue"], C["warn"], C["risk"]] and C["primary"] == C["ember"] and all(os.path.isfile(resource_path(os.path.join("assets", "icons3d", f"sinal_{k}_{n}.png"))) for k in "gbyr" for n in (20, 48)))

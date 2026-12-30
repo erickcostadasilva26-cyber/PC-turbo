@@ -37,7 +37,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.6.5"
+VERSION = "6.7.0"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 

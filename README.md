@@ -32,6 +32,7 @@ A Windows 10 and 11 optimizer written in Python with Tkinter. It checks your PC,
 | **Apps** (Programas) | Outdated apps, install and uninstall through winget, backup before reinstalling Windows |
 | **System and Cleanup** (Sistema, Limpeza) | Disk health and speed, file system errors (chkdsk), battery health (laptops), quick cleanup, browser and app caches (with a file preview and a receipt), what is using space and duplicate files |
 | **Restore** (Restauração) | History of everything PC Turbo changed, with undo; restore point; Windows repair (DISM and SFC) |
+| **About** (Sobre) | Version, release notes and a form to report a problem |
 
 It also has search with **Ctrl+K**, keyboard navigation, and support for Windows high contrast and text size.
 
@@ -48,7 +49,7 @@ It also has search with **Ctrl+K**, keyboard navigation, and support for Windows
 - **Asks first** before anything that deletes, uninstalls or makes deep system changes.
 - **Undo:** every tweak saves the original value, and the Restore screen puts it back. Before bigger changes, it offers to create a Windows restore point.
 - **Uses Windows' own tools:** Windows Update, Microsoft Defender, DISM, SFC and winget. It does not install third-party "boosters".
-- **No account and no telemetry.** It only goes online for what you ask (updates, apps, speed test) and to check for a new version of itself.
+- **No account and no telemetry.** It only goes online for what you ask (updates, apps, speed test) and to check for a new version of itself. A problem report is sent only when you press Send (Enviar): it carries only your text and the PC Turbo and Windows versions. [Web3Forms](https://web3forms.com) delivers it.
 - **Not everything can be undone:** files deleted by cleanup, uninstalled apps and installed drivers cannot be restored by PC Turbo. That is why it warns you first.
 
 ## Getting started

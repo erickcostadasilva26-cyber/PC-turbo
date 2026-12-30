@@ -6,6 +6,7 @@ from .tasks import *  # noqa: F401,F403
 from .diagnostics import *  # noqa: F401,F403
 from .maintenance import *  # noqa: F401,F403
 import html as _html
+import urllib.request
 import zipfile
 
 def output_folder():
@@ -130,6 +131,32 @@ def build_support_pack(dest_folder=None, extra_files=()):
                 with open(p, encoding="utf-8", errors="replace") as f: z.writestr(os.path.basename(p), anonymize(f.read()))
         z.writestr("sobre.txt", f"{APP} {VERSION}\nPython {platform.python_version()}\n{platform.platform()}\nGerado em {datetime.now().isoformat(timespec='seconds')}\n")
     return dest
+
+# --------------------------------------------------------------------------
+# Relatar problema (tela Sobre)
+# --------------------------------------------------------------------------
+# O código do PC Turbo é público: aqui só entra a chave do Web3Forms, que é pública e só serve para mandar relatos, NUNCA o e-mail que recebe.
+REPORT_KEY = "e6f146f4-e1cf-42cb-ad69-c2610eb2e6c0"
+REPORT_URL = "https://api.web3forms.com/submit"
+REPORT_MAX = 2000
+REPO_URL = "https://github.com/erickcostadasilva26-cyber/PC-turbo"
+
+def build_problem_report(text):
+    """Campos do relato. Levanta ValueError com o motivo se faltar algo. Sai só o que a pessoa escreveu e as versões."""
+    text = str(text or "").strip()[:REPORT_MAX]
+    if len(text) < 10: raise ValueError("Conte com um pouco mais de detalhe o que aconteceu.")
+    return {"subject": f"{APP} {VERSION}: problema relatado", "from_name": APP, "Problema": anonymize(text), "Versão": VERSION, "Windows": platform.platform()}
+
+def _post_report(url, fields, timeout=25):
+    req = urllib.request.Request(url, data=json.dumps(fields).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": f"PCTurbo/{VERSION}", "Referer": REPO_URL})
+    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read(64 * 1024)
+
+def send_problem_report(fields, post=_post_report):
+    """True só quando o serviço confirma que recebeu."""
+    try: answer = json.loads(post(REPORT_URL, {"access_key": REPORT_KEY, **fields}).decode("utf-8"))
+    except (OSError, ValueError): return False
+    return isinstance(answer, dict) and str(answer.get("success")).lower() == "true"
 
 # --------------------------------------------------------------------------
 # Backup antes de formatar

@@ -151,6 +151,7 @@ PAGE_SYNONYMS = {
     "sistema": "windows privacidade configuracoes",
     "limpeza": "lixo temporarios espaco disco cache arquivos",
     "restauracao": "desfazer voltar backup ponto de restauracao historico",
+    "sobre": "versao autor criador novidades contato licenca",
 }
 
 def norm_text(s):
@@ -192,7 +193,9 @@ def build_search_items(tasks, services):
             ("rede", "Testar a conexão", "Rede", "wifi", "velocidade internet ping perda pacotes lag teste speedtest dns"),
             ("rede", "Reparar a rede", "Rede", "rede", "internet parou sem internet winsock tcp ip dns resetar consertar"),
             ("desempenho", "Perfis prontos", "Otimizações", "desempenho", "perfil jogos trabalho pc fraco lento conjunto"),
-            ("restauracao", "Instalar ou atualizar o PC Turbo", "Restauração", "inicio", "instalar versao nova atualizar pc turbo")):
+            ("restauracao", "Instalar ou atualizar o PC Turbo", "Restauração", "inicio", "instalar versao nova atualizar pc turbo"),
+            ("sobre", "Relatar problema", "Sobre", "sobre", "bug erro defeito reclamar sugestao contato ajuda relato"),
+            ("sobre", "Ver novidades", "Sobre", "sobre", "novidades mudou mudancas changelog versao")):
         items.append({"kind": "page", "key": key, "title": title, "where": where, "icon": icon, "words": words})
     items.append({"kind": "page", "key": "programas", "title": "Programas desatualizados", "where": "Programas", "icon": "atualizar",
                   "words": "winget atualizar atualizacoes programas apps versao nova update software"})

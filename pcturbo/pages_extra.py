@@ -1239,18 +1239,118 @@ class MaintenancePages:
             if "--after-update" not in sys.argv: return
             last = "0"
         if version_tuple(last) >= version_tuple(VERSION): return
-        try:
-            with open(resource_path("CHANGELOG.md"), encoding="utf-8") as fh: text = fh.read()
-        except OSError: return
-        sections = changelog_since(text, last, VERSION)
+        sections = changelog_since(self._read_changelog(), last, VERSION)
         if last == "0": sections = sections[:1]
         if sections: self._whats_new_dialog(sections)
 
-    def _whats_new_dialog(self, sections):
+    def _read_changelog(self):
+        try:
+            with open(resource_path("CHANGELOG.md"), encoding="utf-8") as fh: return fh.read()
+        except OSError: return ""
+
+    # ================================================================ Sobre
+    def page_sobre(self):
+        self.header("Sobre", "A versão do programa e um canal direto com quem faz.")
+        S = C["surface"]
+        card = Card(self.page.body, bg=S, pad=20, outer_bg=C["bg"]); card.pack(fill="x", padx=34, pady=(16, 6)); box = card.content
+        who = tk.Frame(box, bg=S); who.pack(side="right", padx=(16, 4))
+        line = tk.Frame(who, bg=S); line.pack()
+        tk.Label(line, text="Criado por:", bg=S, fg=C["dim"], font=(self.font, 10)).pack(side="left")
+        name = tk.Label(line, text="Erick_cs", bg=S, fg=C["text"], font=(self.font, 10, "bold"), cursor="hand2"); name.pack(side="left", padx=(5, 0))
+        photo = tk.Label(who, image=asset_img("autor_56.png" if TEXT_SCALE >= 1.2 else "autor_44.png") or "", bg=S, bd=0, cursor="hand2"); photo.pack(pady=(8, 0))
+        for w in (name, photo): w.bind("<Button-1>", lambda _e: self._open_author()); Tooltip(w, "Abre o perfil no GitHub")
+        keyboard_focusable(name, lambda _e=None: self._open_author(), S)
+        tk.Label(box, image=asset_img("logo_46.png") or "", bg=S, bd=0).pack(side="left", padx=(2, 16))
+        side = tk.Frame(box, bg=S); side.pack(side="left", fill="x", expand=True)
+        tk.Label(side, text=APP, bg=S, fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w")
+        sub = tk.Label(side, text=f"Versão {VERSION}, gratuito e de código aberto", bg=S, fg=C["dim"], font=(self.font, 10), justify="left"); sub.pack(anchor="w", pady=(3, 0)); self.fluid_wrap(sub, side, margin=4)
+        host = tk.Frame(self.page.body, bg=C["bg"]); host.pack(fill="x", padx=28, pady=(0, 24)); host.grid_columnconfigure((0, 1), weight=1, uniform="about")
+        for i, (title, desc, text, cmd) in enumerate((
+                ("Relatar problema", "Algo deu errado? Conte o que aconteceu.", "Relatar problema", self._report_dialog),
+                ("Novidades", "O que mudou em cada versão.", "Ver novidades", self._all_news))):
+            c = Card(host, bg=S, pad=20, outer_bg=C["bg"]); c.grid(row=0, column=i, sticky="nsew", padx=6, pady=6)
+            tk.Label(c.content, text=title, bg=S, fg=C["text"], font=(self.font, 13, "bold")).pack(anchor="w")
+            lbl = tk.Label(c.content, text=desc, bg=S, fg=C["dim"], font=(self.font, 10), justify="left"); lbl.pack(anchor="w", pady=(4, 14)); self.fluid_wrap(lbl, c.content, margin=4)
+            self.btn(c.content, text, "info", cmd).pack(anchor="w")
+
+    def _open_author(self):
+        """Pelo Explorer, como em open_in_explorer: o navegador não herda o administrador."""
+        if not IS_WIN: return
+        try: subprocess.Popen([tool_path("explorer"), REPO_URL.rsplit("/", 1)[0]])
+        except OSError: self.toast("Não deu para abrir o navegador.", "warn")
+
+    def _all_news(self):
+        sections = changelog_since(self._read_changelog(), "0", VERSION)[:10]
+        if sections: self._whats_new_dialog(sections, "Novidades do PC Turbo", "O que mudou nas últimas versões, da mais nova para a mais antiga.")
+        else: self.toast("A lista de novidades não pôde ser aberta.", "warn")
+
+    def _report_dialog(self):
+        bg, hint = C["bg"], "Ex.: cliquei em Limpar e a tela fechou"
+        w = tk.Toplevel(self.root); w.title("Relatar problema"); w.configure(bg=bg); w.transient(self.root)
+        self._fit_dialog(w, round(600 * TEXT_SCALE), round(460 * TEXT_SCALE), 460, 360); self._title_bar_theme(w)
+        footer = tk.Frame(w, bg=C["sidebar"], height=66); self._dock_footer(footer); footer.pack_propagate(False)
+        head = tk.Frame(w, bg=bg); head.pack(fill="x", padx=26, pady=(22, 10))
+        tk.Label(head, text="Relatar problema", bg=bg, fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w")
+        tip = tk.Label(head, text="Conte o que aconteceu. Não escreva senhas nem dados pessoais.", bg=bg, fg=C["dim"], font=(self.font, 10), justify="left")
+        tip.pack(anchor="w", pady=(4, 0)); self.fluid_wrap(tip, head, margin=4)
+        field = dict(bg=C["surface"], fg=C["text"], insertbackground=C["text"], relief="flat", bd=0, highlightthickness=1, highlightbackground=C["border"], highlightcolor=C["blue"], font=(self.font, 11))
+        low = tk.Frame(w, bg=bg); low.pack(side="bottom", fill="x", padx=26, pady=(0, 14))
+        box = tk.Text(w, wrap="word", height=5, padx=12, pady=10, undo=True, **field); box.pack(fill="both", expand=True, padx=26)
+        row = tk.Frame(low, bg=bg); row.pack(fill="x", pady=(6, 0))
+        count = tk.Label(row, text=f"0 de {REPORT_MAX}", bg=bg, fg=C["faint"], font=(self.font, 9)); count.pack(side="right", anchor="n")
+        info = tk.Label(row, text="Vai junto só a versão do PC Turbo e do Windows. A entrega é feita pelo serviço Web3Forms.", bg=bg, fg=C["faint"], font=(self.font, 9), justify="left")
+        info.pack(side="left", fill="x"); self.fluid_wrap(info, row, margin=110)
+        status = tk.Label(footer, text="", bg=C["sidebar"], fg=C["dim"], font=(self.font, 10), justify="left"); state = {"hint": True, "busy": False}
+        def typed(): return "" if state["hint"] else box.get("1.0", "end-1c")
+        def put_hint(_e=None):
+            if not box.get("1.0", "end-1c").strip(): state["hint"] = True; box.delete("1.0", "end"); box.insert("1.0", hint); box.configure(fg=C["faint"])
+        def drop_hint(_e=None):
+            if state["hint"]: state["hint"] = False; box.delete("1.0", "end"); box.configure(fg=C["text"])
+        def changed(_e=None):
+            n = len(typed())
+            if n > REPORT_MAX: box.delete(f"1.0+{REPORT_MAX}c", "end"); n = REPORT_MAX
+            count.configure(text=f"{n} de {REPORT_MAX}"); say("")
+        def say(text, color=C["dim"]):
+            if not state["busy"]: status.configure(text=text, fg=color)
+        def send():
+            if state["busy"]: return
+            try: fields = build_problem_report(typed())
+            except ValueError as ex: say(str(ex), C["warn"]); return
+            if time.monotonic() - getattr(self, "_report_at", -60) < 60: say("Você acabou de enviar um relato. Espere um minuto.", C["warn"]); return
+            say(""); state["busy"] = True; started = time.monotonic()
+            # Cobre a caixa inteira: enquanto envia, não dá para clicar em Enviar de novo nem mexer no texto.
+            veil = tk.Frame(w, bg=C["bg"]); veil.place(x=0, y=0, relwidth=1, relheight=1); veil.lift(); veil.focus_set()
+            pop = tk.Frame(veil, bg=C["surface"], highlightbackground=C["blue"], highlightthickness=1, padx=40, pady=26); pop.place(relx=.5, rely=.5, anchor="center")
+            Spinner(pop, C["surface"], size=32, color=C["blue"]).pack()
+            tk.Label(pop, text="Enviando seu relato…", bg=C["surface"], fg=C["text"], font=(self.font, 13, "bold")).pack(pady=(12, 2))
+            tk.Label(pop, text="Só um instante.", bg=C["surface"], fg=C["dim"], font=(self.font, 10)).pack()
+            for seq in ("<Tab>", "<Shift-Tab>"): veil.bind(seq, lambda _e: "break")
+            def done(ok):
+                left = 0.8 - (time.monotonic() - started)   # o aviso fica tempo de ser lido, em vez de piscar
+                if left > 0: self.root.after(int(left * 1000), lambda: done(ok)); return
+                state["busy"] = False
+                if veil.winfo_exists(): veil.destroy()
+                if ok:
+                    self._report_at = time.monotonic(); self.toast("Relato enviado. Obrigado por avisar!", "ok")
+                    if w.winfo_exists(): w.destroy()
+                elif w.winfo_exists(): say("Não foi enviado. Confira a internet e tente de novo.", C["risk"]); box.focus_set()   # o texto fica na caixa
+                else: self.toast("O relato não foi enviado. Confira a internet.", "warn")
+            threading.Thread(target=lambda: self.ui(done, send_problem_report(fields)), daemon=True).start()
+        self.btn(footer, "Enviar", "go", send, big=True).pack(side="right", padx=(8, 20), pady=12)
+        def close(_e=None):
+            if not state["busy"]: w.destroy()
+        self.btn(footer, "Cancelar", "ghost", close, big=True).pack(side="right", pady=12); w.protocol("WM_DELETE_WINDOW", close)
+        status.pack(side="left", padx=(26, 8)); self.fluid_wrap(status, footer, margin=300, minimum=120)
+        put_hint(); box.bind("<FocusIn>", drop_hint); box.bind("<FocusOut>", put_hint); box.bind("<KeyRelease>", changed); box.bind("<<Paste>>", lambda _e: w.after_idle(changed))
+        box.bind("<Tab>", lambda _e: (box.tk_focusNext().focus_set(), "break")[1])   # Tab sai da caixa em vez de escrever um espaço
+        w.bind("<Escape>", close); w.grab_set(); box.focus_set()
+        return w
+
+    def _whats_new_dialog(self, sections, title=None, intro=None):
         w = tk.Toplevel(self.root); w.title("Novidades do PC Turbo"); w.configure(bg=C["bg"]); w.transient(self.root)
         self._fit_dialog(w, 640, 560, 520, 400); self._title_bar_theme(w)
-        tk.Label(w, text=f"O que há de novo na versão {VERSION}", bg=C["bg"], fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w", padx=26, pady=(22, 4))
-        tk.Label(w, text="O PC Turbo foi atualizado. Veja o que mudou:", bg=C["bg"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w", padx=26, pady=(0, 10))
+        tk.Label(w, text=title or f"O que há de novo na versão {VERSION}", bg=C["bg"], fg=C["text"], font=(self.font, 16, "bold")).pack(anchor="w", padx=26, pady=(22, 4))
+        tk.Label(w, text=intro or "O PC Turbo foi atualizado. Veja o que mudou:", bg=C["bg"], fg=C["dim"], font=(self.font, 10)).pack(anchor="w", padx=26, pady=(0, 10))
         scroll = Scrollable(w, C["bg"]); scroll.pack(fill="both", expand=True, padx=(16, 0)); body = scroll.body
         clean = lambda s: s.replace("**", "").replace("`", "")
         for ver, lines in sections:

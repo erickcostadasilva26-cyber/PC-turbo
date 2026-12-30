@@ -10,7 +10,7 @@ GROUPS = [
     ("inicio", "", "Início"), ("painel", "", "Painel"), ("diagnostico", "", "Diagnóstico"), ("desempenho", "", "Otimizações"), ("jogos", "", "Jogos"),
     ("gpu", "", "Placa de vídeo"), ("rede", "", "Rede"), ("servicos", "", "Serviços"), ("inicializacao", "", "Inicialização"),
     ("drivers", "", "Drivers"), ("programas", "", "Programas"), ("sistema", "", "Sistema"), ("limpeza", "", "Limpeza"),
-    ("restauracao", "", "Restauração"),
+    ("restauracao", "", "Restauração"), ("sobre", "", "Sobre"),
 ]
 
 class Task:

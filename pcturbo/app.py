@@ -1252,6 +1252,7 @@ class App(MaintenancePages):
             "sistema": self.page_sistema,
             "limpeza": self.page_limpeza,
             "restauracao": self.page_restauracao,
+            "sobre": self.page_sobre,
         }.get(key, self.page_inicio)()
 
     def _snap_cover(self):

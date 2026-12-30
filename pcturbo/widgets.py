@@ -759,6 +759,8 @@ def draw_line_icon(cv, key, x, y, c):
         px, py = x + r*math.cos(a0), y - r*math.sin(a0)
         cv.create_line(px-4.5, py-2, px, py, px+1.5, py-5, **L)
         cv.create_line(x, y-5, x, y, x+4, y+3, **L)
+    elif key == "sobre":   # "i" de informação
+        cv.create_oval(x-10, y-10, x+10, y+10, **O); cv.create_line(x, y-1, x, y+5, **L); cv.create_oval(x-1.5, y-6.5, x+1.5, y-3.5, fill=c, outline=c)
     elif key == "disco":   # HD visto de cima: carcaça, prato, eixo e braço de leitura
         cv.create_polygon(_round_pts(x-9, y-11, x+9, y+11, 3), smooth=True, fill="", **O)
         cv.create_oval(x-6.5, y-9, x+6.5, y+4, **O); cv.create_oval(x-1.5, y-4, x+1.5, y-1, fill=c, outline=c)
