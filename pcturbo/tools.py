@@ -80,5 +80,29 @@ def builtin_cleanup_catalog():
     return result
 
 
+def cleanup_entries(path, cap=400, max_files=20000, max_seconds=1.0):
+    """Itens de primeiro nível de uma pasta de limpeza: [(nome, bytes, é_pasta)], maiores primeiro. Só lê.
+    O tamanho de cada subpasta é somado com um limite de arquivos e de tempo, para abrir a lista nunca travar."""
+    out = []
+    try: scan = list(os.scandir(path))[:cap]
+    except OSError: return []
+    for e in scan:
+        try:
+            if e.is_dir(follow_symlinks=False):
+                sz = n = 0; t0 = time.time(); stop = False
+                for r, _d, fs in os.walk(e.path):
+                    for fn in fs:
+                        n += 1
+                        if n > max_files or time.time() - t0 > max_seconds: stop = True; break
+                        try: sz += os.path.getsize(os.path.join(r, fn))
+                        except OSError: pass
+                    if stop: break
+                out.append((e.name, sz, True))
+            else:
+                out.append((e.name, e.stat(follow_symlinks=False).st_size, False))
+        except OSError: pass
+    return sorted(out, key=lambda x: x[1], reverse=True)
+
+
 # Exporta tudo (inclusive nomes com _) para os módulos seguintes: o código veio de um arquivo só.
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

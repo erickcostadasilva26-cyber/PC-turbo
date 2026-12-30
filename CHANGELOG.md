@@ -1,5 +1,10 @@
 # O que mudou no PC Turbo
 
+## 6.7.6 — dezembro de 2026
+
+**Novidades**
+- Na Limpeza, o botão Detalhes mostra o que será apagado, e cada pasta abre para ver dentro.
+
 ## 6.7.5 — dezembro de 2026
 
 **Segurança**

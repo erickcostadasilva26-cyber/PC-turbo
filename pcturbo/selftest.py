@@ -734,6 +734,14 @@ def self_test():
         if not os.path.isdir(sub): return True
         return not validate_cleanup_path(r"C:\\PROGRA~1\\Common Files")[0] and not validate_cleanup_path(r"C:\\progra~1\\Common Files")[0]
     check("segurança: nome curto 8.3 não dribla a trava de pasta protegida", _cleanup_8_3)
+    def _cleanup_entries():
+        import tempfile as _t
+        with _t.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "sub")); open(os.path.join(td, "sub", "a.bin"), "wb").write(b"x" * 2048)
+            open(os.path.join(td, "grande.bin"), "wb").write(b"y" * 5000); open(os.path.join(td, "pequeno.txt"), "wb").write(b"z" * 10)
+            e = cleanup_entries(td)
+            return [n for n, _s, _d in e] == ["grande.bin", "sub", "pequeno.txt"] and dict((n, d) for n, _s, d in e)["sub"] is True and e[1][1] == 2048
+    check("limpeza: lista o que será apagado, maiores primeiro, com o tamanho das pastas", _cleanup_entries)
     # Saúde dos discos
     _one = '{"name":"Samsung SSD 980","media":"SSD","bus":"NVMe","size":500107862016,"health":"Healthy","counters":true,"temp":41,"wear":3,"hours":12430,"rerr":0,"werr":0}'
     _many = '[' + _one + ',{"name":"ST1000DM010","media":"HDD","bus":"SATA","size":1000204886016,"health":"Healthy","counters":false,"temp":null,"wear":null,"hours":null,"rerr":null,"werr":null}]'

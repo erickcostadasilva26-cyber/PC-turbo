@@ -1018,7 +1018,7 @@ class MaintenancePages:
                 var.trace_add("write", toggle)
                 return CheckBadge(row, var, bg=C["surface"], size=24)
             return make
-        safe = [(it["label"], self.CLEAN_TEXT.get(it["label"], ""), [self._done_label(human(it["stats"]["bytes"]), C["text"]), check(it)]) for it in data or () if it["safe"]]
+        safe = [(it["label"], self.CLEAN_TEXT.get(it["label"], ""), [self._act("Detalhes", "details", lambda it=it: self._clean_details(it)), self._size_label(human(it["stats"]["bytes"])), check(it)]) for it in data or () if it["safe"]]
         exe, on, last = running_installed(), bool(SETTINGS.get("auto_clean")), SETTINGS.get("last_auto_clean")
         text = "Toda segunda ao meio-dia. Se o PC estiver desligado, roda na próxima vez que você abrir o PC Turbo." if exe else "Só funciona no PC Turbo instalado. Instale em Restauração."
         if last: text += f"\nÚltima: {str(last.get('at', ''))[:16].replace('T', ' às ')}, {human(last.get('bytes', 0))} liberados."
@@ -1040,6 +1040,68 @@ class MaintenancePages:
         self._render_hidden_note(self.page.body, hidden)
         tk.Frame(self.page.body, bg=C["bg"], height=24).pack()
         if not getattr(self, "_quiet_render", False) and not self._flag("cleanscan"): self.root.after(360, self._scan_cleanup)
+
+    def _size_label(self, text):
+        """Tamanho com largura fixa e alinhado à direita, para os botões Detalhes ficarem na mesma coluna."""
+        return lambda row: tk.Label(row, text=text, bg=_bg_of(row), fg=C["text"], font=(self.font, 9, "bold"), width=9, anchor="e")
+
+    def _clean_details(self, it):
+        """Antes de limpar, mostra o que será apagado. Cada pasta abre para ver o que tem dentro, até o fim. Só lê, nada é apagado aqui."""
+        old = getattr(self, "_clean_card", None)
+        if old is not None and old.winfo_exists(): old.destroy()
+        bg, host = C["surface"], self.page.master
+        card = Card(host, bg=bg, border=C["blue"], radius=18, pad=24, outer_bg=C["bg"]); self._clean_card = card; box = card.content
+        tk.Label(box, text="O que vai ser apagado", bg=bg, fg=C["text"], font=(self.font, 15, "bold")).pack(anchor="w")
+        sub = tk.Label(box, text=f"{it['label']} — são arquivos temporários. O Windows e os programas refazem quando precisam. Documentos, fotos, downloads e jogos ficam.",
+                       bg=bg, fg=C["dim"], font=(self.font, 9), justify="left"); sub.pack(anchor="w", pady=(2, 6)); self.fluid_wrap(sub, box, margin=4)
+        tk.Label(box, text=f"{it['stats']['files']} arquivos \u00b7 {human(it['stats']['bytes'])} no total", bg=bg, fg=C["blue"], font=(self.font, 10, "bold")).pack(anchor="w", pady=(2, 2))
+        tk.Label(box, text="Clique numa pasta para ver o que tem dentro.", bg=bg, fg=C["faint"], font=(self.font, 9)).pack(anchor="w", pady=(0, 8))
+        foot = tk.Frame(box, bg=bg); foot.pack(side="bottom", fill="x", pady=(16, 0))
+        scroll = Scrollable(box, bg, slim=True); scroll.pack(fill="both", expand=True); body = scroll.body
+        names = []
+        def refit():
+            if not card.winfo_exists(): return
+            card.update_idletasks(); rest_h = card.winfo_reqheight() - scroll.canvas.winfo_reqheight()
+            scroll.canvas.configure(height=max(80, min(body.winfo_reqheight(), host.winfo_height() - 60 - rest_h, round(440 * TEXT_SCALE))))
+        def add_entries(parent, dir_path, entries, depth):
+            for name, size, is_dir in entries:
+                row = tk.Frame(parent, bg=bg); row.pack(fill="x", pady=1)
+                tk.Label(row, text=human(size), bg=bg, fg=C["dim"], font=(self.font, 9), width=9, anchor="e").pack(side="right", padx=(8, 2))
+                if depth: tk.Frame(row, bg=bg, width=depth * 18, height=1).pack(side="left")
+                mark = tk.Label(row, text=("\u25b8" if is_dir else "  "), bg=bg, fg=C["blue"] if is_dir else bg, font=(self.font, 9, "bold"), width=2)
+                mark.pack(side="left")
+                tk.Label(row, text=("\U0001F4C1" if is_dir else "\U0001F4C4"), bg=bg, fg=C["faint"], font=(self.font, 10)).pack(side="left", padx=(0, 8))
+                lbl = tk.Label(row, text=name, bg=bg, fg=C["text"] if is_dir else C["dim"], font=(self.font, 10, "bold" if is_dir else "normal"), justify="left", anchor="w")
+                lbl.pack(side="left", anchor="w"); names.append(lbl)
+                if is_dir:
+                    child = os.path.join(dir_path, name); st = {"open": False, "box": None}
+                    def toggle(_e=None, row=row, child=child, mark=mark, st=st, parent=parent, depth=depth):
+                        if st["box"] is None:
+                            st["box"] = tk.Frame(parent, bg=bg)
+                            kids = cleanup_entries(child)
+                            if kids: add_entries(st["box"], child, kids, depth + 1)
+                            else: tk.Label(st["box"], text=" " * (depth + 1) * 2 + "(pasta vazia)", bg=bg, fg=C["faint"], font=(self.font, 9)).pack(anchor="w")
+                        if st["open"]: st["box"].pack_forget(); mark.configure(text="\u25b8")
+                        else: st["box"].pack(fill="x", after=row); mark.configure(text="\u25be")
+                        st["open"] = not st["open"]; refit()
+                    for w in (mark, lbl): w.configure(cursor="hand2"); w.bind("<Button-1>", toggle)
+        entries = cleanup_entries(it["path"]); shown = entries[:200]
+        if not shown: tk.Label(body, text="Nada aqui agora.", bg=bg, fg=C["dim"], font=(self.font, 10)).pack(anchor="w", pady=6)
+        else: add_entries(body, it["path"], shown, 0)
+        if len(entries) > len(shown):
+            tk.Label(body, text=f"e mais {len(entries) - len(shown)} itens\u2026", bg=bg, fg=C["faint"], font=(self.font, 9)).pack(anchor="w", pady=(6, 2))
+        close = lambda _e=None: card.destroy()
+        self.btn(foot, "Fechar", "ghost", close, big=True).pack(side="right")
+        def fit(_e=None):
+            if not card.winfo_exists(): return
+            width = max(360, min(round(640 * TEXT_SCALE), host.winfo_width() - 40))
+            for lbl in names: lbl.configure(wraplength=width - 170)
+            refit(); card.place(relx=0.5, rely=0.48, anchor="center", width=width)
+        fit(); self._keep_fit("cleandetails", fit); card.lift(); card.focus_set()
+        card.bind("<Escape>", close, add="+")
+        try: card.grab_set()
+        except tk.TclError: pass
+        return card
 
     def _set_auto_clean(self, on):
         if not auto_clean_set(running_exe(), on): self.toast("O Windows não aceitou a tarefa agendada. Veja o Registro.", "warn"); return
