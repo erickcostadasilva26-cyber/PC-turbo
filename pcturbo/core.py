@@ -37,7 +37,7 @@ except ImportError:
     winsound = None
 
 APP = "PC Turbo"
-VERSION = "6.7.7"
+VERSION = "6.7.8"
 IS_WIN = platform.system() == "Windows"
 SIM = not IS_WIN
 
@@ -319,6 +319,73 @@ def run(args, timeout=90, encoding=None, env=None):
         return -2, f"Tempo limite excedido ({timeout}s)." + (f" {detail}" if detail else "")
     except FileNotFoundError:
         return -1, f"Comando não encontrado: {args[0] if args else '(vazio)'}"
+    except Exception as e: return -1, f"{type(e).__name__}: {e}"
+
+def _spawn_as_user(cmdline, out_handle, in_handle):
+    """Abre um comando com as permissões normais de quem está usando o PC: copia o token do Explorer, que nunca é administrador.
+    Devolve (handle do processo, pid)."""
+    class Startup(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR), ("lpTitle", wintypes.LPWSTR),
+                    *[(n, wintypes.DWORD) for n in ("dwX", "dwY", "dwXSize", "dwYSize", "dwXCountChars", "dwYCountChars", "dwFillAttribute", "dwFlags")],
+                    ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD), ("lpReserved2", ctypes.c_void_p),
+                    ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE)]
+    class ProcInfo(ctypes.Structure):
+        _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE), ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
+    H, D, P = wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p
+    k32, adv, u32 = (ctypes.WinDLL(n, use_last_error=True) for n in ("kernel32", "advapi32", "user32"))
+    u32.GetShellWindow.restype = H; u32.GetWindowThreadProcessId.argtypes = [H, P]
+    k32.OpenProcess.restype = H; k32.OpenProcess.argtypes = [D, wintypes.BOOL, D]; k32.CloseHandle.argtypes = [H]
+    adv.OpenProcessToken.argtypes = [H, D, P]; adv.DuplicateTokenEx.argtypes = [H, D, P, ctypes.c_int, ctypes.c_int, P]
+    adv.CreateProcessWithTokenW.argtypes = [H, D, wintypes.LPCWSTR, wintypes.LPWSTR, D, P, wintypes.LPCWSTR, P, P]
+    pid = D(); u32.GetWindowThreadProcessId(u32.GetShellWindow(), ctypes.byref(pid))
+    if not pid.value: raise OSError("o Explorer não está aberto")
+    opened = []
+    def need(ok):
+        if not ok: raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        proc = k32.OpenProcess(0x1000, False, pid.value); need(proc); opened.append(proc)   # PROCESS_QUERY_LIMITED_INFORMATION
+        tok = H(); need(adv.OpenProcessToken(proc, 0x2, ctypes.byref(tok))); opened.append(tok.value)   # TOKEN_DUPLICATE
+        dup = H(); need(adv.DuplicateTokenEx(tok, 0x18B, None, 2, 1, ctypes.byref(dup))); opened.append(dup.value)   # as permissões que o CreateProcessWithTokenW pede
+        si = Startup(); si.cb = ctypes.sizeof(si); si.dwFlags = 0x101   # STARTF_USESTDHANDLES + janela escondida (wShowWindow 0)
+        si.hStdInput, si.hStdOutput, si.hStdError = in_handle, out_handle, out_handle
+        pi = ProcInfo(); line = ctypes.create_unicode_buffer(cmdline)
+        need(adv.CreateProcessWithTokenW(dup, 0, None, line, CREATE_NO_WINDOW, None, SYSTEM_DIR, ctypes.byref(si), ctypes.byref(pi)))
+        k32.CloseHandle(pi.hThread); return pi.hProcess, pi.dwProcessId
+    finally:
+        for h in opened: k32.CloseHandle(h)
+
+def run_as_user(args, timeout=90, encoding=None):
+    """Como run(), mas sem administrador. Só para o winget: ele se recusa a mexer como administrador em programa instalado só para o usuário.
+    Passa pelo cmd porque o winget.exe é um atalho especial; os argumentos já vêm conferidos (WINGET_ID_RE e WINGET_ANY_ID_RE não deixam
+    passar nenhum símbolo do cmd)."""
+    if SIM: return 0, "[simulação] " + " ".join(str(a) for a in args)
+    if re.search(r'[&|<>^%!"\r\n]', " ".join(args)): return -1, "Comando recusado"
+    try:
+        import msvcrt
+        k32 = ctypes.WinDLL("kernel32")
+        k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]; k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        with _winget_path() as exe, open(os.devnull, "rb") as nul:
+            r, w = os.pipe(); chunks = []
+            try:
+                for fd in (w, nul.fileno()): os.set_handle_inheritable(msvcrt.get_osfhandle(fd), True)
+                line = f'"{tool_path("cmd")}" /d /s /c ""{exe}" {subprocess.list2cmdline(args[1:])}"'
+                proc, pid = _spawn_as_user(line, msvcrt.get_osfhandle(w), msvcrt.get_osfhandle(nul.fileno()))
+            except BaseException: os.close(r); raise
+            finally: os.close(w)   # senão a leitura abaixo nunca vê o fim
+            def read():
+                with open(r, "rb", 0) as f:
+                    while part := f.read(65536): chunks.append(part)
+            reader = threading.Thread(target=read, daemon=True); reader.start()
+            try:
+                late = k32.WaitForSingleObject(proc, int(timeout * 1000)) != 0
+                if late: run(["taskkill", "/F", "/T", "/PID", str(pid)], timeout=30)
+                code = wintypes.DWORD(); k32.GetExitCodeProcess(proc, ctypes.byref(code))
+            finally: k32.CloseHandle(proc)
+            reader.join(5)
+        out = decode_output(b"".join(chunks), encoding).strip()
+        return (-2, f"Tempo limite excedido ({timeout}s). {out}".strip()) if late else (code.value, out)
+    except FileNotFoundError: return -1, f"Comando não encontrado: {args[0]}"
     except Exception as e: return -1, f"{type(e).__name__}: {e}"
 
 # Sem isso o PowerShell escreve na página de código OEM e acentos ("João", "Conexão") chegam corrompidos.

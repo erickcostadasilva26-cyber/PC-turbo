@@ -1,5 +1,12 @@
 # O que mudou no PC Turbo
 
+## 6.7.8 — dezembro de 2026
+
+**Correções**
+- Programas instalados só para o seu usuário, como o Claude Code, agora atualizam e desinstalam.
+- Atualizar vários programas não falha mais com o erro 0x8A150001 do winget.
+- Quando o winget recusa uma atualização, o motivo aparece em português claro.
+
 ## 6.7.7 — dezembro de 2026
 
 **Visual**

@@ -341,6 +341,25 @@ def self_test():
         c = j.begin_action("outro"); j._append({"kind": "reg", "key": "K|b"}); j.end_action(c); j.undo_all(lambda _l: None)
         return [x["status"] for x in j.actions] == ["restored", "completed", "restored"]
     check("histórico: reverter e desfazer tudo deixam o estado certo", _undo_states)
+    def _no_admin():
+        """Recusado por ser administrador: repete sem administrador (atualizar e desinstalar); se nem abrir, vale a recusa. Erro interno: tenta de novo."""
+        user, orig, pauses = [], (_dg.run, _dg.run_as_user), []
+        try:
+            _dg.run = lambda args, timeout=90, encoding=None, env=None: (0x8A15007D, "recusado") if args[3] in ("U.U", "V.V") else (0x8A150001, "")
+            _dg.run_as_user = lambda args, timeout=90, encoding=None: (user.append(args[3]), (0, "ok") if args[3] == "U.U" else (-1, "x"))[1]
+            done, failed = run_winget_updates([_it("U.U", "1", "2"), _it("V.V", "1", "2"), _it("I.I", "1", "2")], lambda *_: None, wait=pauses.append)
+            removed = winget_run(winget_uninstall_cmd("U.U"), lambda *_: None, "desinstalar")
+        finally: _dg.run, _dg.run_as_user = orig
+        return ([d["id"] for d in done] == ["U.U"] and user == ["U.U", "V.V", "U.U"] and removed and pauses == [2]
+                and "só para o seu usuário" in failed[0][1] and "erro interno" in failed[1][1])
+    check("winget: programa só do usuário é atualizado sem administrador", _no_admin)
+    def _as_user():
+        """No Windows de verdade: o comando roda, devolve texto e código, e símbolo do cmd é recusado."""
+        if not IS_WIN or os.getenv("WINELOADER"): return True
+        if run_as_user(["winget", "--version", "& calc"])[0] != -1: return False
+        code, out = run_as_user(["winget", "--version"], timeout=60, encoding="utf-8")
+        return code == 0 and out.startswith("v") or code == -1   # -1: sem winget, sem Explorer ou sem administrador (Actions, teste comum)
+    check("winget: rodar sem administrador devolve texto e código", _as_user)
     check("winget: tenta de novo se outra instalação está rodando; não atualiza o próprio Python", _retry_and_self)
     # ---- Diagnóstico, programas, relatório, instalação e atualização ----
     _dev = problem_devices([{"name": "Placa X", "code": 28}, {"name": "Mouse", "code": 45}, {"name": "Placa X", "code": 28},

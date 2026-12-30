@@ -221,12 +221,26 @@ WINGET_FAIL = {
     0x8A150011: "o arquivo baixado não confere com o esperado; tente mais tarde",
     0x8A150014: "o winget não achou mais esse programa",
     0x8A15002B: "o winget não tem atualização que sirva para essa instalação; atualize pelo próprio programa",
+    0x8A15007D: "foi instalado só para o seu usuário e o winget não aceita mexer nele como administrador; atualize pelo próprio programa",
+    0x8A150056: "o instalador não aceita rodar como administrador; atualize pelo próprio programa",
+    0x8A150001: "o winget teve um erro interno; tente de novo daqui a pouco",
     0x8A15005E: "a conexão com a Microsoft Store foi bloqueada: um antivírus ou proxy está inspecionando o HTTPS. Desligue a verificação de HTTPS do antivírus ou atualize o \"Instalador de Aplicativo\" na Microsoft Store",
     1602: "a instalação foi cancelada", 1603: "o instalador falhou", 1618: "outra instalação estava em andamento; tente de novo daqui a pouco",
     0x80070652: "outra instalação estava em andamento; tente de novo daqui a pouco",
 }
 WINGET_OK = {0: False, 0x8A150109: True, 3010: True, 1641: True, 0x8A15010D: False}   # código: precisa reiniciar?
-WINGET_RETRY = {0x8A150102, 1618, 0x80070652}
+WINGET_RETRY = {0x8A150102: 30, 1618: 30, 0x80070652: 30, 0x8A150001: 2}   # código: segundos até tentar de novo
+WINGET_NO_ADMIN = {0x8A15007D, 0x8A150056}   # recusado por estar como administrador
+
+def run_winget(cmd, log):
+    """Comando do winget que muda programas. Se ele recusar por causa do administrador, repete com as permissões normais do usuário."""
+    code, out = run(cmd, timeout=1800, encoding="utf-8")
+    if code >= 0 and int(code) & 0xFFFFFFFF in WINGET_NO_ADMIN:
+        log("sem admin   instalado só para o seu usuário: tentando de novo com as permissões normais")
+        again, text = run_as_user(cmd, timeout=1800, encoding="utf-8")
+        if again == -1: log(f"atenção     não deu para rodar sem administrador: {text}")   # fica valendo a recusa, que explica melhor
+        else: code, out = again, text
+    return code, out
 
 def winget_result(code, out=""):
     """('ok', reiniciar?, '') ou ('falha', False, motivo em português). Aceita o código com ou sem sinal."""
@@ -291,11 +305,13 @@ def run_winget_updates(items, log, progress=lambda i, n, it: None, wait=time.sle
             log(f"pulado      {it.get('name')}: {ex}"); failed.append((it, "ID inválido")); continue
         log(f"atualizando {it['name']} ({it.get('current')} para {it.get('available')})")
         if on_size:   # o tamanho é buscado ao lado, para não atrasar a atualização
-            threading.Thread(target=lambda it=it: on_size(it, download_size(it.get("id"), it.get("source"))), daemon=True).start()
+            # 1 s depois: dois winget abertos no mesmo milésimo disputam o mesmo arquivo de log e um deles cai (0x8A150001).
+            size = threading.Timer(1, lambda it=it: on_size(it, download_size(it.get("id"), it.get("source")))); size.daemon = True; size.start()
         for tentativa in (1, 2):
-            code, out = run(cmd, timeout=1800, encoding="utf-8")
-            if code >= 0 and (int(code) & 0xFFFFFFFF) in WINGET_RETRY and tentativa == 1:
-                log(f"aguardando  outra instalação terminar para tentar de novo: {it['name']}"); wait(30); continue
+            code, out = run_winget(cmd, log)
+            pause = WINGET_RETRY.get(int(code) & 0xFFFFFFFF) if code >= 0 else None
+            if pause and tentativa == 1:
+                log(f"aguardando  {pause} s para tentar de novo: {it['name']}"); wait(pause); continue
             break
         st, reboot, why = winget_result(code, out)
         if st == "ok":

@@ -140,7 +140,7 @@ def winget_uninstall_cmd(pid):
     return ["winget", "uninstall", "--id", _clean_id(pid), "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"]
 
 def winget_run(cmd, log, label):
-    code, out = run(cmd, timeout=1800, encoding="utf-8")
+    code, out = run_winget(cmd, log)
     last = [ln for ln in (out or "").splitlines() if ln.strip()][-1:] or [""]
     st, reboot, why = winget_result(code, out)
     if st != "ok" and code >= 0 and cmd[1] == "install" and int(code) & 0xFFFFFFFF == 0x8A15002B: st, why = "ok", "já estava instalado"   # instalar o que já existe vira "atualizar", sem nada mais novo
