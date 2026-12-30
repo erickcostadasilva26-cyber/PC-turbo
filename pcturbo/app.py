@@ -582,13 +582,14 @@ class App(MaintenancePages):
         self.admin_dot.pack(anchor="w")
         tk.Label(foot, text=f"Versão {VERSION} · Windows 10 e 11", bg=C["sidebar"], fg=C["faint"], font=(self.font, 9)).pack(anchor="w", pady=(6, 0))
         self._refresh_admin_badge()
-        # Janela baixa: os itens do menu encolhem (até 28 px) para todos caberem; antes os últimos sumiam.
+        # Janela baixa: os itens do menu encolhem para todos caberem, e o rodapé também; antes os últimos sumiam.
         full_h = round(42 * TEXT_SCALE)
         def fit_nav(_e=None):
             try:
                 items = list(self.nav.values())
                 avail = side.winfo_height() - items[0].winfo_y() - foot.winfo_reqheight() - 40
-                per = max(28, min(full_h, avail // len(items)))
+                border = items[0].winfo_reqheight() - int(items[0].cget("height"))   # a borda de foco conta na altura de cada item
+                per = max(24, min(full_h, avail // len(items) - border))
                 if per != int(items[0].cget("height")):
                     for it in items: it.configure(height=per)
             except (tk.TclError, IndexError, ZeroDivisionError): pass
@@ -614,7 +615,8 @@ class App(MaintenancePages):
         self.progress_fill = self.progress.create_rectangle(0, 0, 0, 4, fill=C["ember"], width=0)
         self._progress_pack = {"side": "left", "padx": 12}   # a barrinha só aparece durante uma tarefa (set_status)
         registro_btn = self.btn(bar, "Registro", "ghost", self.toggle_console)
-        registro_btn.pack(side="right", padx=14, pady=8)
+        registro_btn.pack(side="right", padx=14)
+        bar.configure(height=max(42, registro_btn.winfo_reqheight() + 6))   # texto grande do Windows: a barra cresce com o botão
         Tooltip(registro_btn, "Mostra o passo a passo técnico de tudo o que o programa fez — só para quem quiser conferir.")
 
     def toggle_console(self):

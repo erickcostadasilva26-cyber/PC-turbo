@@ -1,5 +1,11 @@
 # O que mudou no PC Turbo
 
+## 6.6.5 — dezembro de 2026
+
+**Correções**
+- O botão "Registro" não sai mais cortado embaixo.
+- Janela baixa: o rodapé do menu, com a versão e o aviso de administrador, aparece inteiro.
+
 ## 6.6.4 — dezembro de 2026
 
 **Correções**
